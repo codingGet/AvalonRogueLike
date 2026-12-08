@@ -103,10 +103,12 @@ func _run() -> void:
 	await _frames()
 	game.boss.take_damage(99999, Vector2.ZERO, "")
 	before = Progress.shards
+	var previous_rewards := GameData.achievement_rewards()
 	game._finish(true, "")
-	_check(game.normal_kills == 0 and game.bosses_killed == 1 and game.earned_shards == 110 and Progress.shards == before + 110, "实际胜利结算首领不计入普通击杀")
+	var achievement_bonus := GameData.achievement_rewards() - previous_rewards
+	_check(game.normal_kills == 0 and game.bosses_killed == 1 and game.earned_shards == 110 and Progress.shards == before + 110 + achievement_bonus, "实际胜利结算首领不计入普通击杀，成就奖励单独计入余额")
 	_check(game.hud._end.get_child(0).get_child(0).get_child(1).text.contains("本局获得 110 圣杯碎片"), "结算页显示本局奖励和总余额")
-	_check(Progress.upgrade("blade") and Progress.shards == before + 30, "二级天赋价格递增至 80")
+	_check(Progress.upgrade("blade") and Progress.shards == before + 30 + achievement_bonus, "二级天赋价格递增至 80")
 	_check(Progress.upgrade("blade") and Progress.talent_level("blade") == 3, "三级天赋价格 120")
 	before = Progress.shards
 	_check(not Progress.upgrade("blade") and Progress.shards == before, "满级不可继续购买")

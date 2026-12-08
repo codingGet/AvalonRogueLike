@@ -454,6 +454,8 @@ func take_damage(amount: int, knock: Vector2, cause: String) -> void:
 		amount = maxi(0, hp - 1)
 		rose_used = true
 		_fx.append({"type": "nova", "radius": 60.0, "t": 0.0, "dur": 0.5, "color": Color(1.0, 0.4, 0.7)})
+	if amount > 0:
+		game.floor_hurt = true
 	hp -= amount
 	Fx.vibrate(40, 0.7)
 	invuln = 0.55

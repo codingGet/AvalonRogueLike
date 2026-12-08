@@ -165,6 +165,9 @@ func _parse_debug_args() -> void:
 			var tt: Node = load("res://tests/touch_flow.gd").new()
 			tt.process_mode = Node.PROCESS_MODE_ALWAYS
 			add_child.call_deferred(tt)
+		elif a == "--meta2test":
+			var mt2: Node = load("res://tests/meta2_flow.gd").new()
+			add_child.call_deferred(mt2)
 		elif a == "--metatest":
 			var mt: Node = load("res://tests/meta_flow.gd").new()
 			mt.process_mode = Node.PROCESS_MODE_ALWAYS
@@ -249,7 +252,47 @@ func faction_color(id: String) -> Color:
 func portrait(id: String) -> Texture2D:
 	return load("res://imgAsset/%s.webp" % id)
 
+var daily_date := 0
+var nightmare := false
+const DAILY_RULES := ["精英潮：精英概率三倍", "疾风：玩家移速增加三成", "孤注一掷：最大生命减半", "双重祝福：每层随机获得两个赐福", "死亡爆炸：敌人死亡伤害附近玩家"]
+
+## 可注入日期，默认读取本地日期。
+func daily_info(date: String = "") -> Dictionary:
+	if date == "":
+		date = Time.get_date_string_from_system()
+	var day := int(Time.get_unix_time_from_datetime_string(date + "T00:00:00") / 86400)
+	return {"seed": int(date.replace("-", "")), "rule": posmod(day, 5), "character": CHARACTERS[posmod(day, CHARACTERS.size())].id}
+
+func daily_rule() -> int:
+	if daily_date == 0:
+		return -1
+	var date := str(daily_date)
+	return daily_info(date.substr(0, 4) + "-" + date.substr(4, 2) + "-" + date.substr(6, 2)).rule
+
+func select_nightmare(enabled: bool) -> bool:
+	nightmare = enabled and Progress.victories > 0
+	return nightmare
+
+func mode_name() -> String:
+	return ("每日挑战 · " if daily_date != 0 else "") + ("噩梦" if nightmare else "普通")
+
+func start_daily(date: String = "") -> void:
+	var info := daily_info(date)
+	daily_date = info.seed
+	selected_id = info.character
+	nightmare = false
+	new_run()
+
+func achievement_rewards() -> int:
+	var total := 0
+	for id in Progress.archive.achievements:
+		total += Progress.ACHIEVEMENTS[id][2]
+	return total
+
 func new_run() -> void:
+	if daily_date != 0:
+		run_seed = daily_date
+		return
 	if custom_seed >= 0:
 		run_seed = custom_seed
 	else:
@@ -323,7 +366,7 @@ func _autotest_step(dt: float) -> void:
 		return
 	if game.over:
 		var expected: int = game.elite_kills * 5 + game.normal_kills + game.floor_n * 10 + game.bosses_killed * 50 + 30
-		var meta_ok: bool = game.earned_shards == expected and Progress.shards == expected and Progress.victories == 1 and Progress.best_floor == FLOORS
+		var meta_ok: bool = game.earned_shards == expected and Progress.shards == expected + achievement_rewards() and Progress.victories == 1 and Progress.best_floor == FLOORS
 		print("AUTOTEST meta: earned=", game.earned_shards, " total=", Progress.shards, " correct=", meta_ok)
 		print("AUTOTEST end: sfx_loaded=", Sfx.loaded_count(), " music=", ResourceLoader.exists("res://assets/audio/music/boss.wav"), " victory=", game.player.hp > 0, " floor=", game.floor_n, " blessings=", game.player.blessings, " log=", _auto_log)
 		Sfx.quit_clean(0 if game.floor_n == FLOORS and game.player.hp > 0 and meta_ok else 1)

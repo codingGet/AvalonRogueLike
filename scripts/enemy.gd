@@ -72,12 +72,15 @@ func damage_player(amount: int, knock: Vector2, cause: String) -> void:
 
 func setup(g: Node, k: Dictionary, floor_n: int, rng: RandomNumberGenerator) -> void:
 	game = g
-	kind = k
+	kind = k.duplicate()
+	kind["base_damage"] = k.get("base_damage", k.dmg)
+	if GameData.nightmare:
+		kind.dmg = int(round(kind.base_damage * 1.3))
 	is_boss = k.ai == "boss"
 	var scale_hp := 1.0 + 0.35 * (floor_n - 1)
 	max_hp = int(k.hp * scale_hp)
 	hp = max_hp
-	speed = k.speed * (1.0 + 0.05 * (floor_n - 1))
+	speed = k.speed * (1.0 + 0.05 * (floor_n - 1)) * (1.15 if GameData.nightmare else 1.0)
 	radius = k.radius
 	flank_angle = rng.randf_range(0, TAU)
 	attack_cd = rng.randf_range(0.3, 1.2)

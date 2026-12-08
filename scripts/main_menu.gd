@@ -15,6 +15,10 @@ var _hint: Label
 var _balance: Label
 var _unlock: Button
 var _talents: Control
+var _codex: Control
+var _difficulty: Button
+var _daily_hint: Label
+var _today := 0
 const KEY_HINT := "WASD 移动 · 鼠标左键 主武器 · 右键 技能 · 空格 冲刺 · Q 自动锁敌
 F1 AI开关 · F2 手感开关 · F3 光影开关 · F5 显示 A* 寻路线 · F6 静音 · 游戏中 Esc 暂停"
 const TOUCH_HINT := "左半屏拖动 移动 · 右下大键 攻击（按住拖动可手动瞄准）
@@ -34,6 +38,8 @@ func _ready() -> void:
 
 func _process(dt: float) -> void:
 	_t += dt
+	if _daily_hint and _today != GameData.daily_info().seed:
+		_refresh_progress()
 	queue_redraw()
 
 func _draw() -> void:
@@ -200,6 +206,11 @@ func _build() -> void:
 	talent_btn.custom_minimum_size = Vector2(96, 44)
 	talent_btn.pressed.connect(open_talents)
 	set_row.add_child(talent_btn)
+	var codex_btn := Button.new()
+	codex_btn.text = "图鉴"
+	codex_btn.custom_minimum_size = Vector2(80, 44)
+	codex_btn.pressed.connect(open_codex)
+	set_row.add_child(codex_btn)
 	var set_btn := Button.new()
 	set_btn.name = "SettingsButton"
 	set_btn.text = "设置"
@@ -213,7 +224,28 @@ func _build() -> void:
 	_start.custom_minimum_size = Vector2(0, 52)
 	_start.add_theme_font_size_override("font_size", 24)
 	_start.pressed.connect(_on_start)
-	rv.add_child(_start)
+	var start_row := HBoxContainer.new()
+	rv.add_child(start_row)
+	_start.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	start_row.add_child(_start)
+	_difficulty = Button.new()
+	_difficulty.custom_minimum_size = Vector2(110, 44)
+	_difficulty.pressed.connect(func():
+		GameData.select_nightmare(not GameData.nightmare)
+		_refresh_progress())
+	start_row.add_child(_difficulty)
+	var daily_btn := Button.new()
+	daily_btn.text = "每日挑战"
+	daily_btn.custom_minimum_size.y = 44
+	daily_btn.pressed.connect(func():
+		if _modal_open():
+			return
+		GameData.start_daily()
+		get_tree().change_scene_to_file("res://scenes/game.tscn"))
+	left.add_child(daily_btn)
+	_daily_hint = _label("", 15)
+	_daily_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	left.add_child(_daily_hint)
 
 func _make_card(c: Dictionary) -> Button:
 	var col: Color = GameData.GOOD if c.faction == "good" else GameData.EVIL
@@ -281,6 +313,14 @@ func _select(id: String) -> void:
 	_refresh_progress()
 
 func _refresh_progress() -> void:
+	if _difficulty:
+		_difficulty.text = "噩梦" if GameData.nightmare else "普通"
+		_difficulty.disabled = Progress.victories == 0
+		_difficulty.tooltip_text = "任意角色通关后解锁；敌人数 +40%、移速 +15%、伤害 +30%、精英概率翻倍、碎片双倍"
+	if _daily_hint:
+		var info := GameData.daily_info()
+		_today = info.seed
+		_daily_hint.text = "今日规则：%s\n指定角色：%s · 今日最佳：%s" % [GameData.DAILY_RULES[info.rule], GameData.get_char(info.character).name, Progress.daily_best(info.seed)]
 	_balance.text = "圣杯碎片：%d" % Progress.shards
 	var id := GameData.selected_id
 	var locked := not Progress.is_unlocked(id)
@@ -295,11 +335,13 @@ func _refresh_progress() -> void:
 		label.text = "" if Progress.is_unlocked(key) else "锁 · %d 碎片" % Progress.PRICES.get(key, 0)
 
 func _on_start() -> void:
-	if is_instance_valid(_talents) or is_instance_valid(_settings):
+	if _modal_open():
 		return
 	if not Progress.is_unlocked(GameData.selected_id) and not GameData.debug_character:
 		return
 	Sfx.play("start", 0.0)
+	GameData.daily_date = 0
+	GameData.select_nightmare(GameData.nightmare)
 	GameData.new_run()
 	get_tree().change_scene_to_file("res://scenes/game.tscn")
 
@@ -309,7 +351,7 @@ func _update_hint(touch: bool) -> void:
 		_select(GameData.selected_id)
 
 func open_settings() -> void:
-	if is_instance_valid(_settings) or is_instance_valid(_talents):
+	if _modal_open():
 		return
 	Sfx.play("click", 0.0)
 	_settings = SettingsPanel.new()
@@ -318,14 +360,24 @@ func open_settings() -> void:
 	add_child(_settings)
 
 func open_talents() -> void:
-	if is_instance_valid(_settings) or is_instance_valid(_talents):
+	if _modal_open():
 		return
 	_talents = TalentsPanel.new()
 	_talents.closed.connect(func(): _talents = null)
 	add_child(_talents)
 
 func _unhandled_input(e: InputEvent) -> void:
-	if is_instance_valid(_settings) or is_instance_valid(_talents):
+	if _modal_open():
 		return
 	if e.is_action_pressed("ui_accept"):
 		_on_start()
+
+func _modal_open() -> bool:
+	return is_instance_valid(_settings) or is_instance_valid(_talents) or is_instance_valid(_codex)
+
+func open_codex() -> void:
+	if _modal_open():
+		return
+	_codex = CodexPanel.new()
+	_codex.closed.connect(func(): _codex = null)
+	add_child(_codex)

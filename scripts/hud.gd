@@ -10,6 +10,9 @@ var _info: Label
 var _toggles: Label
 var _msg: Label
 var _msg_t := 0.0
+var _achievement: Label
+var _achievement_queue: Array[String] = []
+var _achievement_t := 0.0
 var _choice: Control
 var _end: Control
 var _pause: Control      # 暂停菜单（Esc）
@@ -62,6 +65,11 @@ func setup(g: Node) -> void:
 	_msg.add_theme_color_override("font_outline_color", Color(0, 0, 0))
 	_msg.add_theme_constant_override("outline_size", 6)
 	add_child(_msg)
+	_achievement = _label("", 20, Color(1.0, 0.85, 0.3))
+	_achievement.position = Vector2(16, 210)
+	add_child(_achievement)
+	Progress.achievement_earned.connect(func(title: String, reward: int):
+		_achievement_queue.append("成就达成：%s · +%d 圣杯碎片" % [title, reward]))
 
 	_help = _label("WASD 移动  左键 主武器  右键 技能  空格 冲刺  Q 锁敌  E 交互  Esc 暂停", 14, Color(0.5, 0.62, 0.75))
 	_help.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
@@ -97,6 +105,10 @@ func flash_message(t: String, dur := 1.6) -> void:
 	_msg.modulate.a = 1.0
 
 func _process(dt: float) -> void:
+	_achievement_t -= dt
+	if _achievement_t <= 0:
+		_achievement.text = "" if _achievement_queue.is_empty() else _achievement_queue.pop_front()
+		_achievement_t = 3.0 if _achievement.text != "" else 0.0
 	_bars.queue_redraw()
 	if _msg_t > 0.0:
 		_msg_t -= dt / maxf(Engine.time_scale, 0.0001)
@@ -106,6 +118,7 @@ func _process(dt: float) -> void:
 		var c := GameData.get_char(GameData.selected_id)
 		_info.text = "%s「%s」  第 %d/%d 层  敌人 %d  击杀 %d\n种子 %d  金币 %d  冲刺充能 %d" % [c.name, c.title, game.floor_n, GameData.FLOORS, game.enemies_alive, p.kills, GameData.run_seed, game.coins, p.dash_charges]
 		var event: RoomEvent = game.nearby_event()
+		_info.text += "\n" + GameData.mode_name()
 		if event and not GameData.touch_mode:
 			_info.text += "\nE 交互 · " + RoomEvent.NAMES[event.kind]
 	# 触屏时键盘提示和 F 键开关都没用，藏起来给按钮让位

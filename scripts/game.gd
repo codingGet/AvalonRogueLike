@@ -41,6 +41,7 @@ const UPGRADES := [
 	{"id": "swift", "name": "疾行", "desc": "冲刺后 1 秒内\n每级伤害 +30%"},
 ]
 
+var floor_hurt := false
 var coins := 0
 var events: Array[RoomEvent] = []
 var coin_rng := RandomNumberGenerator.new()
@@ -93,6 +94,11 @@ func _ready() -> void:
 	player = Player.new()
 	player.setup(self, GameData.get_char(GameData.selected_id))
 	player.died.connect(_on_player_died)
+	if GameData.daily_rule() == 1:
+		player.speed *= 1.3
+	if GameData.daily_rule() == 2:
+		player.max_hp = maxi(1, int(player.max_hp / 2))
+		player.hp = player.max_hp
 	start_floor(1)
 	_apply_shader_toggle()
 	Sfx.play_music("dungeon")
@@ -115,6 +121,7 @@ func _make_light_texture() -> Texture2D:
 
 func start_floor(n: int) -> void:
 	floor_n = n
+	floor_hurt = false
 	portal_open = false
 	boss = null
 	if is_instance_valid(level):
@@ -159,6 +166,12 @@ func start_floor(n: int) -> void:
 	_spawn_enemies(n)
 	_build_events()
 	coin_rng.seed = GameData.sub_seed(n, 6)
+	if GameData.daily_rule() == 3:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = GameData.sub_seed(n, 7)
+		var pool := UPGRADES.duplicate()
+		for i in 2:
+			grant_upgrade(pool.pop_at(rng.randi_range(0, pool.size() - 1)))
 	_apply_shader_toggle()
 
 func _build_walls() -> void:
@@ -244,10 +257,11 @@ func _spawn_enemies(n: int) -> void:
 		if n == GameData.FLOORS and ri == gen.exit_room:
 			_spawn("boss", cell_center(gen.rooms[ri].get_center()), n, rng)
 			count = 2
+		count = enemy_count(count)
 		for i in count:
 			var c: Vector2i = cells[rng.randi_range(0, cells.size() - 1)]
 			var enemy := _spawn(_roll_kind(n, rng), cell_center(c), n, rng)
-			if rng.randf() < [0.05, 0.12, 0.2][n - 1]:
+			if rng.randf() < elite_chance(n):
 				enemy.apply_elite(["狂暴", "护盾", "分裂", "吸血"][rng.randi_range(0, 3)])
 
 func _roll_kind(n: int, rng: RandomNumberGenerator) -> String:
@@ -268,6 +282,7 @@ func _spawn(kind_id: String, pos: Vector2, n: int, rng: RandomNumberGenerator) -
 		k.name = "堕落兰斯洛特"
 		k.sprite = "res://assets/sprites/chars/lancelot_evil.png"
 		k.portrait = "lancelot_evil"
+	k["archive_id"] = kind_id
 	var e := Enemy.new()
 	e.setup(self, k, n, rng)
 	e.position = pos
@@ -305,12 +320,17 @@ func on_enemy_died(e: Enemy) -> void:
 		bosses_killed += 1
 	else:
 		normal_kills += 1
+	Progress.record_kill(e.kind.get("archive_id", "grunt"), normal_kills + bosses_killed)
+	if GameData.daily_rule() == 4 and player.global_position.distance_to(e.global_position) < 85.0:
+		player.take_damage(12, Vector2.ZERO, "死亡爆炸")
 	drop_coins(e.position, 5 if e.elite != "" else coin_rng.randi_range(1, 2))
 	player.on_kill()
 	if e == boss:
 		hud.flash_message("莫德雷德倒下了！", 2.5)
 	if enemies_alive <= 0 and not portal_open:
 		portal_open = true
+		if not floor_hurt:
+			Progress.award("clean")
 		portal.set("active", true)
 		Sfx.play_at("portal", portal.global_position, 0.0, 4.0)
 		if floor_n == GameData.FLOORS:
@@ -356,6 +376,7 @@ func _apply_upgrade(u: Dictionary) -> void:
 
 ## 所有来源共用效果，只有传送门回调推进楼层。
 func grant_upgrade(u: Dictionary) -> void:
+	Progress.record_blessing(u.id)
 	var before := player.synergies()
 	player.blessings[u.id] = player.blessing_level(u.id) + 1
 	Sfx.play("pick", 0.0)
@@ -391,7 +412,13 @@ func _finish(victory: bool, cause: String) -> void:
 		c.name, c.title, GameData.run_seed, floor_n, GameData.FLOORS, player.kills, int(run_time)]
 	if not victory:
 		lines += "\n致命一击：%s" % cause
-	earned_shards = Progress.settle(normal_kills, floor_n, bosses_killed, victory, elite_kills)
+	earned_shards = Progress.settle(normal_kills, floor_n, bosses_killed, victory, elite_kills, 2 if GameData.nightmare else 1)
+	if victory:
+		Progress.record_win(GameData.selected_id, GameData.daily_date != 0, GameData.nightmare)
+	lines += "\n难度：" + GameData.mode_name()
+	if GameData.daily_date != 0:
+		var improved := Progress.record_daily(GameData.daily_date, floor_n, normal_kills + bosses_killed, run_time)
+		lines += "\n今日最佳：%s\n%s" % [Progress.daily_best(GameData.daily_date), "刷新纪录！" if improved else "未刷新纪录"]
 	lines += "\n本局获得 %d 圣杯碎片（共 %d）" % [earned_shards, Progress.shards]
 	hud.show_end(victory, lines)
 
@@ -531,3 +558,9 @@ func offer_blessings(rng: RandomNumberGenerator) -> void:
 	hud.show_choices(picks, func(u):
 		grant_upgrade(u)
 		get_tree().paused = false)
+
+func enemy_count(base: int) -> int:
+	return int(ceil(base * 1.4)) if GameData.nightmare else base
+
+func elite_chance(n: int) -> float:
+	return minf(1.0, [0.05, 0.12, 0.2][n - 1] * (2.0 if GameData.nightmare else 1.0) * (3.0 if GameData.daily_rule() == 0 else 1.0))
