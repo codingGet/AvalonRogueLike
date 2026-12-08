@@ -1,0 +1,316 @@
+class_name Enemy
+extends CharacterBody2D
+## 敌人（game-ai SKILL）：感知（距离 + 视线，10Hz）→ 状态机决策 → A* 路径 → 转向。
+## F1 关掉 AI：只会直线冲向玩家，会被柱子卡住；打开后用 AStarGrid2D 绕柱包抄。
+## F5 显示每个敌人的 A* 路径折线。
+
+var game: Node
+var kind: Dictionary
+var visual: ActorVisual
+var color := GameData.EVIL
+var max_hp := 30
+var hp := 30
+var speed := 120.0
+var radius := 15.0
+var dead := false
+var is_boss := false
+
+var state := "idle"
+var state_t := 0.0
+var aware := false
+var can_see := false
+var last_seen := Vector2.ZERO
+var flank_angle := 0.0
+var path := PackedVector2Array()
+var path_i := 0
+var _repath_t := 0.0
+var _sense_t := 0.0
+var _goal_cell := Vector2i(-99, -99)
+var attack_cd := 0.0
+var knock_vel := Vector2.ZERO
+var tele_dir := Vector2.ZERO
+var _dash_hit := false
+var _boss_phase := 0
+var _ring_left := 0
+
+func setup(g: Node, k: Dictionary, floor_n: int, rng: RandomNumberGenerator) -> void:
+	game = g
+	kind = k
+	is_boss = k.ai == "boss"
+	var scale_hp := 1.0 + 0.35 * (floor_n - 1)
+	max_hp = int(k.hp * scale_hp)
+	hp = max_hp
+	speed = k.speed * (1.0 + 0.05 * (floor_n - 1))
+	radius = k.radius
+	flank_angle = rng.randf_range(0, TAU)
+	attack_cd = rng.randf_range(0.3, 1.2)
+	_sense_t = rng.randf_range(0, 0.15)   # 错开感知帧
+	add_to_group("enemies")
+	collision_layer = 4
+	collision_mask = 1 | 4
+	motion_mode = CharacterBody2D.MOTION_MODE_FLOATING
+	var shape := CollisionShape2D.new()
+	var c := CircleShape2D.new()
+	c.radius = radius
+	shape.shape = c
+	add_child(shape)
+	visual = ActorVisual.new()
+	visual.setup(k.sprite, k.portrait, color, k.height)
+	visual.hover = k.get("hover", false)
+	add_child(visual)
+
+func hit_center() -> Vector2:
+	return global_position + Vector2(0, -kind.height * 0.35)
+
+func _change(s: String) -> void:
+	state = s
+	state_t = 0.0
+	visual.pulse = 1.0 if s in ["windup", "charge_windup"] else 0.0
+
+func _physics_process(dt: float) -> void:
+	if dead:
+		return
+	var p = game.player
+	if not is_instance_valid(p) or p.dead:
+		velocity = knock_vel
+		knock_vel = knock_vel.lerp(Vector2.ZERO, 1.0 - exp(-10.0 * dt))
+		move_and_slide()
+		return
+	state_t += dt
+	attack_cd -= dt
+	_sense(dt, p)
+	var desired := Vector2.ZERO
+	var d: float = global_position.distance_to(p.global_position)
+	var ai_on: bool = GameData.toggles.ai
+
+	match state:
+		"idle":
+			if aware and state_t > 0.3:   # 反应延迟，避免“秒发现”
+				_change("chase")
+		"chase":
+			desired = _move_dir(p, d, ai_on)
+			match kind.ai:
+				"melee":
+					if d < radius + p.radius + kind.range and attack_cd <= 0.0:
+						_change("windup")
+				"ranged":
+					if can_see and attack_cd <= 0.0 and d < 520.0:
+						_change("windup")
+				"dasher":
+					if can_see and attack_cd <= 0.0 and d < 300.0:
+						tele_dir = (p.global_position - global_position).normalized()
+						_change("charge_windup")
+						Sfx.play_at("warn", global_position, 0.05)
+				"boss":
+					_boss_think(p, d)
+		"windup":
+			var wind: float = 0.6 if is_boss else (0.32 if kind.ai == "ranged" else 0.38)
+			if state_t >= wind:
+				_strike(p, d)
+				attack_cd = kind.get("cooldown", 1.0)
+				_change("recover")
+		"charge_windup":
+			if state_t >= (0.7 if is_boss else 0.55):
+				_dash_hit = false
+				_change("dash")
+		"dash":
+			desired = tele_dir * (2.0 if is_boss else 3.6)
+			if not _dash_hit and global_position.distance_to(p.global_position) < radius + p.radius + 8.0:
+				_dash_hit = true
+				p.take_damage(int(kind.dmg * (1.4 if is_boss else 1.0)), tele_dir * 420.0, kind.name)
+			if state_t >= (0.5 if is_boss else 0.3) or get_slide_collision_count() > 0 and state_t > 0.1:
+				attack_cd = kind.get("cooldown", 1.0) + (0.5 if is_boss else 1.2)
+				_change("recover")
+		"ring":
+			if state_t >= 0.45 and _ring_left > 0:
+				_fire_ring(14 if _boss_phase == 0 else 20, state_t * 3.0)
+				_ring_left -= 1
+				state_t = 0.0
+			elif _ring_left <= 0 and state_t > 0.5:
+				attack_cd = 1.0
+				_change("recover")
+		"recover":
+			if state_t >= (0.35 if is_boss else 0.5):
+				_change("chase")
+
+	var sep := Vector2.ZERO
+	for o in get_tree().get_nodes_in_group("enemies"):
+		if o == self or o.dead:
+			continue
+		var v: Vector2 = global_position - o.global_position
+		var dist := v.length()
+		var min_d: float = radius + o.radius + 6.0
+		if dist < min_d and dist > 0.01:
+			sep += v / dist * (min_d - dist) / min_d
+	velocity = desired * speed + sep * 120.0 + knock_vel
+	knock_vel = knock_vel.lerp(Vector2.ZERO, 1.0 - exp(-10.0 * dt))
+	move_and_slide()
+	visual.set_motion(get_real_velocity())
+	if desired.length() > 0.1:
+		visual.face(desired)
+	elif is_instance_valid(p):
+		visual.face(p.global_position - global_position)
+
+## 感知：10Hz，先比距离，再做视线检测；关掉 AI 时不看墙，只看距离。
+func _sense(dt: float, p: Node2D) -> void:
+	_sense_t -= dt
+	if _sense_t > 0.0:
+		return
+	_sense_t = 0.1
+	var d := global_position.distance_to(p.global_position)
+	if GameData.toggles.ai:
+		can_see = d < kind.sight and game.line_of_sight(hit_center(), p.hit_center())
+	else:
+		can_see = d < kind.sight
+	if can_see:
+		if not aware and is_boss:
+			game.on_boss_engaged()
+		aware = true
+		last_seen = p.global_position
+
+func _move_dir(p: Node2D, d: float, ai_on: bool) -> Vector2:
+	var target_pos: Vector2 = p.global_position
+	if kind.ai == "ranged":
+		# 保持距离：太近后退，太远靠近，中间横移
+		var to: Vector2 = (p.global_position - global_position).normalized()
+		if d < 170.0:
+			return -to
+		if d < 290.0 and can_see:
+			return to.orthogonal() * (1.0 if flank_angle < PI else -1.0)
+	if not ai_on:
+		return (p.global_position - global_position).normalized()   # 直愣愣冲过去
+	if not can_see:
+		target_pos = last_seen
+	elif d > 90.0:
+		# 包抄：每个敌人瞄准玩家身边不同角度的点
+		target_pos = p.global_position + Vector2.from_angle(flank_angle) * minf(d * 0.45, 70.0)
+	if can_see and game.clear_path(global_position, target_pos, radius):
+		path = PackedVector2Array()
+		return (target_pos - global_position).normalized()
+	_follow_path(target_pos)
+	if path_i < path.size():
+		return (path[path_i] - global_position).normalized()
+	return (target_pos - global_position).normalized()
+
+func _follow_path(target_pos: Vector2) -> void:
+	_repath_t -= get_physics_process_delta_time()
+	var goal: Vector2i = game.world_to_cell(target_pos)
+	if game.gen.is_solid(goal):
+		goal = game.world_to_cell(game.player.global_position)
+	if _repath_t <= 0.0 or goal.distance_squared_to(_goal_cell) > 2:
+		_repath_t = 0.4
+		_goal_cell = goal
+		path = game.find_path(global_position, goal)
+		path_i = 1 if path.size() > 1 else 0
+	var adv := maxf(10.0, speed * get_physics_process_delta_time() * 1.5)
+	while path_i < path.size() and global_position.distance_to(path[path_i]) < adv:
+		path_i += 1
+
+func _strike(p: Node2D, d: float) -> void:
+	match kind.ai:
+		"melee", "boss":
+			Sfx.play_at("enemy_swing", global_position, 0.12, 2.0 if is_boss else 0.0, 0.7 if is_boss else 1.0)
+			if d < radius + p.radius + kind.range + 16.0:
+				p.take_damage(kind.dmg, (p.global_position - global_position).normalized() * 360.0, kind.name)
+			Fx.burst(get_parent(), global_position + (p.global_position - global_position).normalized() * radius, color, 6, 160.0)
+		"ranged":
+			Sfx.play_at("enemy_bolt", global_position, 0.12)
+			var n: int = kind.get("count", 1)
+			var base: float = (p.hit_center() - hit_center()).angle()
+			var spread := deg_to_rad(kind.get("spread", 0.0))
+			for i in n:
+				var a := base
+				if n > 1:
+					a += -spread * 0.5 + spread * i / float(n - 1)
+				game.spawn_bolt(hit_center(), Vector2.from_angle(a) * kind.bolt_speed, kind.dmg, false, color, 8.0, 0, 0.0)
+
+func _boss_think(p: Node2D, d: float) -> void:
+	if _boss_phase == 0 and hp < max_hp * 0.5:
+		_boss_phase = 1
+		speed *= 1.25
+		game.hud.flash_message("莫德雷德进入狂暴！")
+		Sfx.play_at("roar", global_position, 0.0, 2.0, 0.85)
+		Fx.feedback("large", get_parent(), global_position, color)
+	if attack_cd > 0.0:
+		return
+	var roll := randf()
+	if d < radius + p.radius + kind.range:
+		_change("windup")
+	elif roll < 0.45 and can_see:
+		tele_dir = (p.global_position - global_position).normalized()
+		_change("charge_windup")
+		Sfx.play_at("warn", global_position, 0.0, 3.0, 0.7)
+	elif roll < 0.8:
+		_ring_left = 2 if _boss_phase == 0 else 3
+		_change("ring")
+	else:
+		attack_cd = 0.6
+
+func _fire_ring(n: int, offset: float) -> void:
+	for i in n:
+		var a := offset + TAU * i / n
+		game.spawn_bolt(hit_center(), Vector2.from_angle(a) * 240.0, int(kind.dmg * 0.6), false, color, 9.0, 0, 0.0)
+	Fx.shake(0.2)
+	Sfx.play_at("enemy_bolt", global_position, 0.05, 4.0, 0.6)
+
+func take_damage(amount: int, knock: Vector2, tier: String) -> void:
+	if dead:
+		return
+	hp -= amount
+	aware = true
+	last_seen = game.player.global_position
+	knock_vel += knock * (0.25 if is_boss else 1.0)
+	visual.hit_flash()
+	Fx.damage_number(get_parent(), global_position, amount, Color(1, 1, 1) if amount < 30 else Color(1.0, 0.85, 0.3), amount >= 30)
+	if tier != "":
+		Sfx.play_at("hit", global_position, 0.15, -3.0, 1.1)   # 飞弹命中（近战命中音由玩家攻击统一播放一次）
+		Fx.feedback(tier, get_parent(), hit_center(), color)
+	if state == "idle":
+		_change("chase")
+	if hp <= 0:
+		_die()
+
+func _die() -> void:
+	dead = true
+	remove_from_group("enemies")
+	collision_layer = 0
+	Fx.feedback("large" if is_boss else "small", get_parent(), hit_center(), color)
+	Sfx.play_at("boss_die" if is_boss else "enemy_die", global_position, 0.0 if is_boss else 0.15, 3.0 if is_boss else 0.0)
+	Fx.burst(get_parent(), hit_center(), color, 30 if is_boss else 14, 300.0)
+	game.on_enemy_died(self)
+	var tw := create_tween()
+	tw.tween_property(self, "modulate:a", 0.0, 0.25)
+	tw.tween_callback(queue_free)
+
+func _process(_dt: float) -> void:
+	queue_redraw()
+
+func _draw() -> void:
+	if dead:
+		return
+	# 血条（满血不画）
+	if hp < max_hp and not is_boss:
+		var w := radius * 2.4
+		var y: float = -kind.height - 8.0
+		draw_rect(Rect2(-w * 0.5, y, w, 4), Color(0, 0, 0, 0.7))
+		draw_rect(Rect2(-w * 0.5, y, w * hp / float(max_hp), 4), color)
+	# 预警
+	if state == "charge_windup":
+		var k := clampf(state_t / (0.7 if is_boss else 0.55), 0.0, 1.0)
+		var n := tele_dir.orthogonal() * radius
+		var far := tele_dir * (360.0 if is_boss else 260.0)
+		draw_colored_polygon(PackedVector2Array([n, n + far, -n + far, -n]), Color(1, 0.1, 0.2, 0.12 + 0.25 * k))
+		draw_line(Vector2.ZERO, far, Color(1, 0.3, 0.3, 0.6 + 0.4 * k), 2.0)
+	elif state == "windup" and kind.ai != "ranged":
+		draw_arc(Vector2(0, -10), radius + kind.range, 0, TAU, 32, Color(1, 0.2, 0.25, 0.25 + state_t * 1.5), 3.0)
+	# F5：A* 路径与状态
+	if GameData.toggles.debug_path:
+		if path.size() > 1:
+			var prev := Vector2.ZERO
+			for i in range(path_i, path.size()):
+				var q := to_local(path[i])
+				draw_line(prev, q, Color(1.0, 0.85, 0.2, 0.9), 2.0)
+				draw_circle(q, 3.0, Color(1.0, 0.85, 0.2))
+				prev = q
+		var f := ThemeDB.fallback_font
+		draw_string(f, Vector2(-30, -kind.height - 14), state + (" ·看见" if can_see else ""), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 0.6))

@@ -1,0 +1,327 @@
+class_name Player
+extends CharacterBody2D
+## 玩家：WASD 移动、鼠标瞄准、左键主武器、右键技能（双武器）、空格冲刺、Q 自动锁敌。
+
+signal died(cause: String)
+
+const DASH_SPEED := 720.0
+const DASH_TIME := 0.16
+const DASH_CD := 0.85
+
+var game: Node
+var data: Dictionary
+var color := Color.WHITE
+var visual: ActorVisual
+var radius := 14.0
+var max_hp := 100
+var hp := 100
+var speed := 220.0
+var dead := false
+
+# 局内成长（升级三选一）
+var dmg_mult := 1.0
+var atk_speed := 1.0
+var skill_cd_mult := 1.0
+var range_mult := 1.0
+var extra_bolts := 0
+var lifesteal := 0
+
+var aim_dir := Vector2.DOWN
+var cd_primary := 0.0
+var cd_secondary := 0.0
+var cd_dash := 0.0
+var _dash_t := 0.0
+var _dash_dir := Vector2.ZERO
+var invuln := 0.0
+var guard_t := 0.0
+var knock_vel := Vector2.ZERO
+var lock_on := false
+var lock_target: Node2D = null
+var kills := 0
+var _fx: Array[Dictionary] = []   # 挥砍/突刺/新星的残影
+
+func setup(g: Node, char_data: Dictionary) -> void:
+	game = g
+	data = char_data
+	color = GameData.faction_color(data.id)
+	max_hp = data.hp
+	hp = max_hp
+	speed = data.speed
+	collision_layer = 2
+	collision_mask = 1
+	motion_mode = CharacterBody2D.MOTION_MODE_FLOATING
+	var shape := CollisionShape2D.new()
+	var circle := CircleShape2D.new()
+	circle.radius = radius
+	shape.shape = circle
+	add_child(shape)
+	visual = ActorVisual.new()
+	visual.setup("res://assets/sprites/chars/%s.png" % data.id, data.id, color, 64.0)
+	add_child(visual)
+	var light := PointLight2D.new()
+	light.texture = game.light_texture
+	light.color = color
+	light.energy = 0.9
+	light.texture_scale = 2.2
+	light.name = "Light"
+	add_child(light)
+
+func hit_center() -> Vector2:
+	return global_position + Vector2(0, -22)
+
+func cooldown_ratio(which: String) -> float:
+	match which:
+		"skill":
+			return clampf(cd_secondary / maxf(data.secondary.cooldown * skill_cd_mult, 0.01), 0.0, 1.0)
+		"dash":
+			return clampf(cd_dash / DASH_CD, 0.0, 1.0)
+	return 0.0
+
+func _physics_process(dt: float) -> void:
+	if dead:
+		return
+	cd_primary -= dt
+	cd_secondary -= dt
+	cd_dash -= dt
+	invuln -= dt
+	guard_t -= dt
+	_dash_t -= dt
+	for f in _fx:
+		f.t += dt
+	_fx = _fx.filter(func(f): return f.t < f.dur)
+
+	var move := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	# 瞄准：锁定目标优先，否则跟随鼠标
+	if lock_on and (not is_instance_valid(lock_target) or lock_target.dead):
+		lock_target = _find_target()
+		if lock_target == null:
+			lock_on = false
+	if lock_on and lock_target:
+		aim_dir = (lock_target.hit_center() - hit_center()).normalized()
+	elif GameData.touch_mode:
+		_touch_aim(move)
+	else:
+		var m := get_global_mouse_position() - hit_center()
+		if m.length() > 4.0:
+			aim_dir = m.normalized()
+	if Input.is_action_just_pressed("lock_target"):
+		lock_on = not lock_on
+		lock_target = _find_target() if lock_on else null
+		if lock_on and lock_target == null:
+			lock_on = false
+			game.hud.flash_message("附近没有可锁定的敌人")
+		Sfx.play("lock", 0.0, 0.0, 1.0 if lock_on else 0.8)
+
+	if Input.is_action_just_pressed("dash") and cd_dash <= 0.0:
+		_dash_dir = move if move.length() > 0.1 else aim_dir
+		_dash_t = DASH_TIME
+		cd_dash = DASH_CD
+		invuln = maxf(invuln, DASH_TIME + 0.06)
+		Sfx.play("dash", 0.1)
+		Fx.burst(get_parent(), global_position, color, 8, 160.0)
+
+	if _dash_t > 0.0:
+		velocity = _dash_dir.normalized() * DASH_SPEED
+	else:
+		velocity = move * speed
+	velocity += knock_vel
+	knock_vel = knock_vel.lerp(Vector2.ZERO, 1.0 - exp(-12.0 * dt))
+	move_and_slide()
+	visual.set_motion(get_real_velocity())
+
+	visual.face(aim_dir)
+	visual.modulate.a = 0.55 if (_dash_t > 0.0) else 1.0
+	game.cam.aim = aim_dir
+
+	if Input.is_action_pressed("attack") and cd_primary <= 0.0:
+		_use(data.primary, true)
+	if Input.is_action_pressed("skill") and cd_secondary <= 0.0:
+		_use(data.secondary, false)
+
+## 触屏瞄准：按钮上拖动 = 手动方向；按住不拖 = 自动瞄准最近的可见敌人；都没有就朝移动方向
+func _touch_aim(move: Vector2) -> void:
+	var tc = game.hud.touch
+	if tc and tc.aim != Vector2.ZERO:
+		aim_dir = tc.aim
+		return
+	if Input.is_action_pressed("attack") or Input.is_action_pressed("skill"):
+		var t := _find_target()
+		if t:
+			aim_dir = (t.hit_center() - hit_center()).normalized()
+			return
+	if move.length() > 0.2:
+		aim_dir = move.normalized()
+
+func _find_target() -> Node2D:
+	var best: Node2D = null
+	var bd := 520.0
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if e.dead:
+			continue
+		var d := hit_center().distance_to(e.hit_center())
+		if d < bd and game.line_of_sight(hit_center(), e.hit_center()):
+			bd = d
+			best = e
+	return best
+
+func _dmg(w: Dictionary) -> int:
+	return int(round(w.get("damage", 0) * dmg_mult))
+
+func _use(w: Dictionary, primary: bool) -> void:
+	if primary:
+		cd_primary = w.cooldown / atk_speed
+	else:
+		cd_secondary = w.cooldown * skill_cd_mult
+	var origin := hit_center()
+	var hits := 0
+	match w.type:
+		"arc":
+			var rng: float = w.range * range_mult
+			var half := deg_to_rad(w.arc) * 0.5
+			for e in _enemies():
+				var v: Vector2 = e.hit_center() - origin
+				if v.length() < rng + e.radius and absf(angle_difference(aim_dir.angle(), v.angle())) < half + 0.15:
+					e.take_damage(_dmg(w), v.normalized() * w.knock, "")
+					hits += 1
+			# 剑气弹反：挥砍范围内的敌方飞弹反弹回去
+			for b in get_tree().get_nodes_in_group("enemy_bolts"):
+				var bv: Vector2 = b.global_position - origin
+				if bv.length() < rng + 14.0 and absf(angle_difference(aim_dir.angle(), bv.angle())) < half + 0.3:
+					b.reflect(aim_dir, dmg_mult)
+					Sfx.play("reflect", 0.05)
+					Fx.feedback("medium", get_parent(), b.global_position, Color.WHITE)
+					game.hud.flash_message("弹反！")
+			Sfx.play("swing", 0.12)
+			_fx.append({"type": "arc", "dir": aim_dir, "range": rng, "half": half, "t": 0.0, "dur": 0.16})
+		"thrust":
+			var rng2: float = w.range * range_mult
+			for e in _enemies():
+				var v2: Vector2 = e.hit_center() - origin
+				var along := v2.dot(aim_dir)
+				var perp := absf(v2.cross(aim_dir))
+				if along > -8.0 and along < rng2 + e.radius and perp < w.width * 0.5 + e.radius:
+					e.take_damage(_dmg(w), aim_dir * w.knock, "")
+					hits += 1
+			Sfx.play("thrust", 0.1, 0.0, 0.85 if w.range > 150 else 1.0)
+			_fx.append({"type": "thrust", "dir": aim_dir, "range": rng2, "width": w.width, "t": 0.0, "dur": 0.14})
+			knock_vel += aim_dir * 140.0
+		"bolt":
+			var n: int = w.count + extra_bolts
+			var spread := deg_to_rad(maxf(w.spread, 8.0 * (n - 1)))
+			for i in n:
+				var a := aim_dir.angle()
+				if n > 1:
+					a += -spread * 0.5 + spread * i / float(n - 1)
+				game.spawn_bolt(origin + aim_dir * 18.0, Vector2.from_angle(a) * w.speed, _dmg(w), true,
+					color.lightened(0.2), w["size"], w.pierce, w.homing)
+			Fx.shake(0.06)
+			Sfx.play("bolt", 0.1, 0.0, clampf(12.0 / float(w["size"]), 0.7, 1.4))
+		"nova":
+			_nova(origin, w.radius * range_mult, _dmg(w), w.knock)
+			hits = -1
+		"guard":
+			Sfx.play("guard", 0.04)
+			invuln = maxf(invuln, w.duration)
+			guard_t = w.duration
+			_nova(origin, w.radius, _dmg(w), w.knock)
+			hits = -1
+		"heal":
+			Sfx.play("heal", 0.0)
+			var amount := int(max_hp * w.amount)
+			heal(amount)
+			_fx.append({"type": "nova", "radius": 60.0, "t": 0.0, "dur": 0.4, "color": Color(0.4, 1.0, 0.7)})
+	if hits > 0:
+		Sfx.play("hit", 0.1, 0.0, 0.9 if primary else 0.75)
+		Fx.feedback("medium", get_parent(), origin + aim_dir * 40.0, color)
+
+func _nova(origin: Vector2, r: float, dmg: int, knock: float) -> void:
+	var any := false
+	for e in _enemies():
+		var v: Vector2 = e.hit_center() - origin
+		if v.length() < r + e.radius:
+			e.take_damage(dmg, v.normalized() * knock, "")
+			any = true
+	for b in get_tree().get_nodes_in_group("enemy_bolts"):
+		if b.global_position.distance_to(origin) < r:
+			b.queue_free()
+	_fx.append({"type": "nova", "radius": r, "t": 0.0, "dur": 0.3, "color": color})
+	Sfx.play("nova", 0.05)
+	Fx.feedback("large" if any else "small", get_parent(), origin, color)
+
+func _enemies() -> Array:
+	return get_tree().get_nodes_in_group("enemies").filter(func(e): return not e.dead)
+
+func heal(amount: int) -> void:
+	hp = mini(max_hp, hp + amount)
+	Fx.damage_number(get_parent(), global_position, amount, Color(0.4, 1.0, 0.6))
+
+func on_kill() -> void:
+	kills += 1
+	if lifesteal > 0:
+		heal(lifesteal)
+
+func take_damage(amount: int, knock: Vector2, cause: String) -> void:
+	if dead or invuln > 0.0:
+		return
+	hp -= amount
+	invuln = 0.55
+	knock_vel += knock * 0.8
+	visual.hit_flash()
+	Sfx.play("hurt", 0.08)
+	Fx.damage_number(get_parent(), global_position, amount, Color(1.0, 0.35, 0.35), true)
+	Fx.shake(0.55)
+	Fx.hit_stop(0.07)
+	if hp <= 0:
+		hp = 0
+		dead = true
+		visual.modulate = Color(1, 1, 1, 0.35)
+		Fx.burst(get_parent(), global_position, color, 40, 360.0)
+		died.emit(cause)
+
+func _process(_dt: float) -> void:
+	queue_redraw()
+
+func _draw() -> void:
+	if dead:
+		return
+	var o := Vector2(0, -22)
+	# 瞄准指示
+	var tip := o + aim_dir * 38.0
+	var side := aim_dir.orthogonal() * 6.0
+	draw_colored_polygon(PackedVector2Array([tip, tip - aim_dir * 10.0 + side, tip - aim_dir * 10.0 - side]), Color(color.r, color.g, color.b, 0.8))
+	# 锁定准星
+	if lock_on and is_instance_valid(lock_target):
+		var p := to_local(lock_target.hit_center())
+		var c := Color(1.0, 0.9, 0.3, 0.9)
+		var r: float = lock_target.radius + 10.0
+		draw_arc(p, r, 0, TAU, 32, c, 2.0)
+		for k in 4:
+			var d := Vector2.from_angle(k * PI / 2.0 + Time.get_ticks_msec() * 0.002)
+			draw_line(p + d * (r - 4), p + d * (r + 8), c, 2.0)
+	# 格挡护盾
+	if guard_t > 0.0:
+		draw_arc(o, 34.0, 0, TAU, 40, Color(color.r, color.g, color.b, 0.8), 3.0)
+		draw_circle(o, 34.0, Color(color.r, color.g, color.b, 0.12))
+	# 攻击残影
+	for f in _fx:
+		var k: float = 1.0 - f.t / f.dur
+		match f.type:
+			"arc":
+				var pts := PackedVector2Array([o])
+				var base: float = f.dir.angle()
+				for i in 17:
+					var a: float = base - f.half + f.half * 2.0 * i / 16.0
+					pts.append(o + Vector2.from_angle(a) * f.range)
+				draw_colored_polygon(pts, Color(color.r, color.g, color.b, 0.28 * k))
+				draw_arc(o, f.range, base - f.half, base + f.half, 24, Color(1, 1, 1, 0.9 * k), 3.0)
+			"thrust":
+				var d: Vector2 = f.dir
+				var w: float = f.width * 0.5 * k
+				var n := d.orthogonal() * w
+				draw_colored_polygon(PackedVector2Array([o + n, o + d * f.range, o - n]), Color(color.r, color.g, color.b, 0.5 * k))
+				draw_line(o, o + d * f.range, Color(1, 1, 1, 0.9 * k), 2.0)
+			"nova":
+				var rr: float = f.radius * (1.0 - k * 0.6)
+				var cc: Color = f.color
+				draw_arc(o, rr, 0, TAU, 48, Color(cc.r, cc.g, cc.b, k), 4.0)
+				draw_circle(o, rr, Color(cc.r, cc.g, cc.b, 0.12 * k))

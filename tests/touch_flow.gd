@@ -1,0 +1,158 @@
+extends Node
+## 触屏流程测试（注入真实的 InputEventScreenTouch / ScreenDrag）：
+##   godot --path . res://scenes/game.tscn -- --char=arthur --seed=42 --touchtest
+## 可加 --resolution 2340x1080（手机）或 2048x1536（平板）检查不同比例下的布局。
+
+var _fails: Array[String] = []
+
+func _check(cond: bool, what: String) -> void:
+	print("  [%s] %s" % ["OK" if cond else "FAIL", what])
+	if not cond:
+		_fails.append(what)
+
+func _wait(sec: float) -> void:
+	await get_tree().create_timer(sec, true, false, true).timeout
+
+## 测试给的是画布坐标；注入前换算成窗口像素（引擎会再按拉伸换算回来）
+func _screen(p: Vector2) -> Vector2:
+	return get_viewport().get_screen_transform() * p
+
+func _touch(i: int, p: Vector2, down: bool) -> void:
+	var e := InputEventScreenTouch.new()
+	e.index = i
+	e.position = _screen(p)
+	e.pressed = down
+	Input.parse_input_event(e)
+
+func _drag(i: int, p: Vector2) -> void:
+	var e := InputEventScreenDrag.new()
+	e.index = i
+	e.position = _screen(p)
+	Input.parse_input_event(e)
+
+func _ready() -> void:
+	_run()
+
+func _run() -> void:
+	await _wait(1.2)
+	var game := get_tree().current_scene
+	var hud = game.hud
+	var tc: TouchControls = hud.touch
+	var p = game.player
+	p.invuln = 999.0
+	var vs := get_viewport().get_visible_rect().size
+	print("TOUCHTEST start  canvas=", vs, " window=", DisplayServer.window_get_size())
+
+	# 1. 第一次触摸自动进入触屏模式
+	_check(not GameData.touch_mode, "初始为键鼠模式")
+	_touch(0, Vector2(220, vs.y - 200), true)
+	await _wait(0.05)
+	_check(GameData.touch_mode and tc.visible, "第一次触摸切换到触屏模式，按钮出现")
+	var has_mouse := false
+	for ev in InputMap.action_get_events("attack"):
+		has_mouse = has_mouse or ev is InputEventMouseButton
+	_check(not has_mouse, "触屏模式下拿掉鼠标左键→攻击的绑定")
+	_check(not hud._help.visible and not hud._toggles.visible, "隐藏键盘提示和 F 键开关")
+
+	# 2. 浮动摇杆：在落点出现，向右拖 → 角色向右走
+	_check(tc._joy_finger == 0, "左半屏按下生成摇杆")
+	var x0: float = p.global_position.x
+	_drag(0, Vector2(220 + 80, vs.y - 200))
+	await _wait(0.05)
+	var mv := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	_check(mv.x > 0.7 and absf(mv.y) < 0.1, "摇杆右拖得到向右的模拟量 %s" % str(mv))
+	_check(not Input.is_action_pressed("attack"), "左半屏的触摸不会误触发攻击")
+	await _wait(0.5)
+	_check(p.global_position.x > x0 + 20.0 or p.get_real_velocity().x > 0.0 or game.is_solid_world(p.global_position + Vector2(30, 0)), "角色向右移动（或被墙挡住）")
+	# 拖出半径：底座跟随，仍然满量
+	_drag(0, Vector2(220 + 300, vs.y - 200))
+	await _wait(0.05)
+	_check(Input.get_vector("move_left", "move_right", "move_up", "move_down").x > 0.95 and tc._joy_base.x > 300.0, "拖出半径时底座跟随手指")
+
+	# 3. 多点触控：摇杆按住的同时按攻击键
+	tc._layout()
+	var atk: Vector2 = tc._buttons["attack"].pos
+	_check(atk.x > vs.x * 0.6 and atk.y > vs.y * 0.6 and atk.x < vs.x and atk.y < vs.y, "攻击键在右下角且在屏幕内 %s" % str(atk))
+	p.cd_primary = 0.0
+	_touch(1, atk, true)
+	await _wait(0.1)
+	_check(Input.is_action_pressed("attack") and tc._joy_finger == 0, "多指：移动的同时按住攻击")
+	_check(p.cd_primary > 0.0, "按住攻击键会出招")
+	# 拖动 = 手动瞄准（向左上）
+	_drag(1, atk + Vector2(-60, -60))
+	await _wait(0.1)
+	_check(tc.aim.dot(Vector2(-1, -1).normalized()) > 0.95 and p.aim_dir.dot(Vector2(-1, -1).normalized()) > 0.95, "攻击键上拖动手动瞄准 aim=%s" % str(p.aim_dir))
+	_touch(1, atk + Vector2(-60, -60), false)
+	_touch(0, Vector2(520, vs.y - 200), false)
+	await _wait(0.05)
+	_check(not Input.is_action_pressed("attack") and Input.get_vector("move_left", "move_right", "move_up", "move_down") == Vector2.ZERO, "抬起手指后全部释放")
+
+	# 4. 自动瞄准：把一个敌人放到玩家正下方，按住攻击不拖
+	var target: Node2D = null
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if not e.dead:
+			target = e
+			break
+	if target:
+		var spot: Vector2 = p.global_position + Vector2(0, 110)
+		if not game.is_solid_world(spot) and game.line_of_sight(p.global_position, spot):
+			target.global_position = spot
+			target.set_physics_process(false)
+			_touch(1, atk, true)
+			await _wait(0.12)
+			_check(p.aim_dir.y > 0.8, "按住不拖时自动瞄准最近的敌人 aim=%s" % str(p.aim_dir))
+			_touch(1, atk, false)
+			target.set_physics_process(true)
+	# 5. 冲刺 / 锁定
+	p.cd_dash = 0.0
+	_touch(2, tc._buttons["dash"].pos + Vector2(30, 20), true)   # 偏离圆心也能按到
+	await _wait(0.08)
+	_touch(2, tc._buttons["dash"].pos, false)
+	_check(p.cd_dash > 0.0, "冲刺键（含扩大判定范围）")
+
+	# 6. 暂停键 → 暂停菜单；菜单打开时按钮隐藏，触摸不驱动角色
+	_touch(3, tc._buttons["pause"].pos, true)
+	_touch(3, tc._buttons["pause"].pos, false)
+	await _wait(0.1)
+	_check(hud.is_paused_menu() and get_tree().paused, "右上角暂停键打开暂停菜单")
+	_touch(0, Vector2(220, vs.y - 200), true)
+	await _wait(0.05)
+	_check(tc._joy_finger == -1, "暂停时触摸不生成摇杆")
+	_touch(0, Vector2(220, vs.y - 200), false)
+	# 暂停菜单的按钮在当前屏幕尺寸里完整可见
+	var rb := hud._pause.find_child("Abandon", true, false) as Button
+	var r := rb.get_global_rect()
+	_check(r.position.y > 0 and r.end.y < vs.y and r.size.y >= 44.0, "暂停菜单按钮可见且够大 %s" % str(r))
+	hud.resume()
+	await _wait(0.1)
+
+	# 7. 按键盘切回键鼠模式，鼠标绑定恢复
+	var k := InputEventKey.new()
+	k.keycode = KEY_W
+	k.physical_keycode = KEY_W
+	k.pressed = true
+	Input.parse_input_event(k)
+	k = k.duplicate()
+	k.pressed = false
+	Input.parse_input_event(k)
+	await _wait(0.05)
+	has_mouse = false
+	for ev in InputMap.action_get_events("attack"):
+		has_mouse = has_mouse or ev is InputEventMouseButton
+	_check(not GameData.touch_mode and not tc.visible and has_mouse, "按键盘切回键鼠模式并恢复鼠标绑定")
+
+	# 8. 结算页有可点的按钮（触屏没有 R / Esc）
+	GameData.set_touch_mode(true)
+	game._finish(true, "")
+	await _wait(0.2)
+	var again := hud._end.find_child("Again", true, false) as Button
+	var back := hud._end.find_child("Back", true, false) as Button
+	_check(again != null and back != null and again.get_global_rect().end.y < vs.y, "结算页有“再来一局 / 返回选人”按钮")
+	_check(not tc.active(), "结算时隐藏操作按钮")
+	again.emit_signal("pressed")
+	await _wait(0.8)
+	var g2 := get_tree().current_scene
+	_check(g2 != game and g2.has_method("start_floor") and GameData.touch_mode and g2.hud.touch.visible, "再来一局：新场景仍保持触屏模式")
+
+	print("TOUCHTEST end: %s fails=%s" % ["PASS" if _fails.is_empty() else "FAIL", str(_fails)])
+	Sfx.quit_clean(0 if _fails.is_empty() else 1)

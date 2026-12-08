@@ -1,0 +1,113 @@
+class_name ActorVisual
+extends Node2D
+## 角色外观：优先使用 Codex 生成的俯视角精灵（assets/sprites/...png），
+## 没有就退回“霓虹棋子”（圆形头像）。脚下画阴影和阵营色光圈。
+
+var color := Color.WHITE
+var height := 64.0
+var mat: ShaderMaterial
+var body: Sprite2D
+var is_token := false
+var _base_scale := Vector2.ONE
+var _t := 0.0
+var pulse := 0.0 : set = set_pulse
+var idle_tex: Texture2D
+var walk_frames: Array[Texture2D] = []   # Codex 画的 4 帧走路序列（*_walk_0..3.png）
+var hover := false                        # 无人机这类没有腿的：上下浮动代替走路
+var _move_speed := 0.0
+var _anim_t := 0.0
+var _body_y := 0.0
+
+static var _sprite_shader: Shader = preload("res://shaders/sprite.gdshader")
+static var _token_shader: Shader = preload("res://shaders/token.gdshader")
+
+func setup(sprite_path: String, portrait_id: String, c: Color, h: float) -> void:
+	color = c
+	height = h
+	body = Sprite2D.new()
+	mat = ShaderMaterial.new()
+	var tex: Texture2D = null
+	if sprite_path != "" and ResourceLoader.exists(sprite_path):
+		tex = load(sprite_path)
+	if tex:
+		mat.shader = _sprite_shader
+		mat.set_shader_parameter("outline_color", c)
+		body.texture = tex
+		var s := h / float(tex.get_height())
+		_base_scale = Vector2(s, s)
+		body.offset = Vector2(0, -tex.get_height() * 0.5)   # 脚底对齐节点原点
+		body.position = Vector2(0, 6)
+		idle_tex = tex
+		for i in 4:
+			var fp := sprite_path.replace(".png", "_walk_%d.png" % i)
+			if ResourceLoader.exists(fp):
+				walk_frames.append(load(fp))
+		if walk_frames.size() != 4:
+			walk_frames.clear()
+	else:
+		is_token = true
+		mat.shader = _token_shader
+		mat.set_shader_parameter("ring_color", c)
+		tex = GameData.portrait(portrait_id)
+		body.texture = tex
+		var s2 := h * 0.8 / float(tex.get_width())
+		_base_scale = Vector2(s2, s2)
+		body.position = Vector2(0, -h * 0.25)
+	body.material = mat
+	body.scale = _base_scale
+	_body_y = body.position.y
+	add_child(body)
+	refresh_glow()
+
+func refresh_glow() -> void:
+	if mat:
+		mat.set_shader_parameter("glow", 1.0 if GameData.toggles.shader else 0.0)
+
+func set_pulse(v: float) -> void:
+	pulse = v
+	if mat:
+		mat.set_shader_parameter("pulse", v)
+
+func face(dir: Vector2) -> void:
+	if not is_token and absf(dir.x) > 0.15:
+		body.flip_h = dir.x < 0.0
+
+## 每帧由角色传入当前速度；走路帧播放速度随移速变化，停下回到站立图
+func set_motion(v: Vector2) -> void:
+	_move_speed = v.length()
+
+func _animate(dt: float) -> void:
+	if body == null:
+		return
+	var moving := _move_speed > 25.0
+	if moving:
+		_anim_t += dt * clampf(_move_speed / 180.0, 0.6, 1.8)
+	else:
+		_anim_t = 0.0
+	if not walk_frames.is_empty():
+		body.texture = walk_frames[int(_anim_t * 9.0) % 4] if moving else idle_tex
+		body.position.y = _body_y
+	elif hover:
+		body.position.y = _body_y - 4.0 + sin(_t * 4.0) * 3.0
+	else:
+		# 没有走路帧的：用轻微上下颠动表示在走
+		body.position.y = _body_y - (absf(sin(_anim_t * 9.0)) * 3.0 if moving else 0.0)
+
+func hit_flash() -> void:
+	Fx.flash(mat)
+	Fx.pop(body, _base_scale)
+
+func _process(dt: float) -> void:
+	_t += dt
+	_animate(dt)
+	queue_redraw()
+
+func _draw() -> void:
+	var r := height * 0.32
+	draw_set_transform(Vector2(0, 4), 0.0, Vector2(1.0, 0.45))
+	draw_circle(Vector2.ZERO, r, Color(0, 0, 0, 0.45))
+	if GameData.toggles.shader:
+		var c := color
+		c.a = 0.35 + 0.25 * sin(_t * 3.0) + pulse * 0.4
+		draw_arc(Vector2.ZERO, r * 1.05, 0, TAU, 40, c, 2.5 + pulse * 2.0)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

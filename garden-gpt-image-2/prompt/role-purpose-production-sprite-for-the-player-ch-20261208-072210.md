@@ -1,0 +1,6 @@
+ROLE/PURPOSE: production sprite for the PLAYER character of a top-down action roguelike game.
+SUBJECT: Arthur, cyberpunk king of Camelot. Keep the identity of the attached reference portrait: brown wavy hair, short beard, golden crown set with cyan gems, silver plate armor with glowing cyan circuit lines, deep royal-blue cape, holding a glowing cyan holographic longsword.
+VIEW: top-down three-quarter overhead game camera (looking down at about 55 degrees), FULL BODY from head to boots, standing idle pose, facing down toward the viewer, sword held diagonally at his side. Stylized game proportions: slightly large head (about one third of body height), sturdy readable silhouette.
+ART DIRECTION: same painterly digital illustration style as the reference: dark steel and navy materials, saturated electric-cyan neon edge lighting and emissive circuit lines, crisp clean silhouette with a thin dark outline, high contrast so it reads at small size (64 pixels tall).
+TECHNICAL OUTPUT: one single character, centered, filling about 75% of the canvas height, square 1:1 canvas. Background must be ONE flat solid pure chroma-key green (#00FF00) everywhere, completely uniform, no gradient, no floor, no cast shadow, no glow spilling onto the background.
+EXCLUDE: text, letters, logos, frame, border, ground plane, scenery, extra characters, cropped limbs or weapon.

@@ -1,0 +1,14 @@
+floor-set|assets/tiles/floor.png
+walk-arthur|art_src/raw/char-arthur.png
+walk-lancelot_good|art_src/raw/char-lancelot_good.png
+walk-percival|art_src/raw/char-percival.png
+walk-gawain|art_src/raw/char-gawain.png
+walk-guinevere|art_src/raw/char-guinevere.png
+walk-merlin|art_src/raw/char-merlin.png
+walk-servant|art_src/raw/char-servant.png
+walk-mordred|art_src/raw/char-mordred.png
+walk-morgana|art_src/raw/char-morgana.png
+walk-assassin|art_src/raw/char-assassin.png
+walk-lancelot_evil|art_src/raw/char-lancelot_evil.png
+walk-oberon|art_src/raw/char-oberon.png
+walk-minion|art_src/raw/char-minion.png

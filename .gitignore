@@ -1,0 +1,6 @@
+# Godot
+.godot/
+*.tmp
+# 本地工具 / 构建输出（网页版构建发布在 gh-pages 分支）
+.claude/
+build/
