@@ -29,7 +29,9 @@ func reflect(new_dir: Vector2, dmg_mult: float) -> void:
 	add_to_group("player_bolts")
 	from_player = true
 	vel = new_dir.normalized() * vel.length() * 1.3
-	damage = int(damage * 2.0 * dmg_mult)
+	damage = int(damage * 2.0 * dmg_mult * pow(2.0, game.player.blessing_level("parry")))
+	if game.player.blessing_level("parry") > 0:
+		homing = 8.0
 	color = GameData.faction_color(GameData.selected_id)
 	life = 1.6
 	_hit.clear()

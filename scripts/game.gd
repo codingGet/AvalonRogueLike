@@ -24,15 +24,26 @@ const SPAWN_WEIGHTS := {
 }
 const FLOOR_ACCENT := [Color(0.22, 0.84, 1.0), Color(0.62, 0.45, 1.0), Color(1.0, 0.3, 0.38)]
 const UPGRADES := [
-	{"id": "dmg", "name": "王者之力", "desc": "伤害 +20%"},
-	{"id": "atk", "name": "疾风之誓", "desc": "主武器攻速 +18%"},
-	{"id": "hp", "name": "圣杯祝福", "desc": "最大生命 +25，并回满"},
-	{"id": "spd", "name": "湖中女神", "desc": "移动速度 +12%"},
-	{"id": "range", "name": "圆桌延伸", "desc": "近战范围 +20%，远程额外 +1 弹道"},
-	{"id": "steal", "name": "血之契约", "desc": "每次击杀回复 3 生命"},
-	{"id": "cd", "name": "梅林的沙漏", "desc": "技能冷却 -25%"},
+	{"id": "dmg", "name": "王者之力", "desc": "每级伤害乘以 1.2"},
+	{"id": "atk", "name": "疾风之誓", "desc": "每级主武器攻速乘以 1.18"},
+	{"id": "hp", "name": "圣杯祝福", "desc": "每级最大生命 +25，并回满"},
+	{"id": "spd", "name": "湖中女神", "desc": "每级移动速度乘以 1.12"},
+	{"id": "range", "name": "圆桌延伸", "desc": "每级近战范围乘以 1.2\n远程额外 +1 弹道"},
+	{"id": "steal", "name": "血之契约", "desc": "每级击杀回复 +3 生命"},
+	{"id": "cd", "name": "梅林的沙漏", "desc": "每级技能冷却乘以 0.75"},
+	{"id": "sword", "name": "剑气", "desc": "每级近战额外一道剑气\n远程额外一枚飞弹"},
+	{"id": "fire", "name": "火焰足迹", "desc": "冲刺留火 1.5 秒\n每级每秒造成 16 伤害"},
+	{"id": "blood", "name": "嗜血", "desc": "每级击杀回复 +3 生命"},
+	{"id": "thunder", "name": "雷霆", "desc": "每第 5 次攻击落雷\n每级造成 30 伤害"},
+	{"id": "frost", "name": "冰霜", "desc": "命中 20% 减速 40%，持续 2 秒\n每级延长 2 秒"},
+	{"id": "orbit", "name": "回旋护盾", "desc": "两颗环绕光球接触伤敌\n每级每次造成 8 伤害"},
+	{"id": "parry", "name": "弹反强化", "desc": "弹反伤害每级额外翻倍\n弹反飞弹追踪敌人"},
+	{"id": "swift", "name": "疾行", "desc": "冲刺后 1 秒内\n每级伤害 +30%"},
 ]
 
+var coins := 0
+var events: Array[RoomEvent] = []
+var coin_rng := RandomNumberGenerator.new()
 var floor_n := 1
 var gen: DungeonGen
 var astar: AStarGrid2D
@@ -146,6 +157,8 @@ func start_floor(n: int) -> void:
 	cam.snap_to(player.global_position)
 	cam.set_bounds(Rect2(0, 0, DungeonGen.W * TILE, DungeonGen.H * TILE))
 	_spawn_enemies(n)
+	_build_events()
+	coin_rng.seed = GameData.sub_seed(n, 6)
 	_apply_shader_toggle()
 
 func _build_walls() -> void:
@@ -292,6 +305,7 @@ func on_enemy_died(e: Enemy) -> void:
 		bosses_killed += 1
 	else:
 		normal_kills += 1
+	drop_coins(e.position, 5 if e.elite != "" else coin_rng.randi_range(1, 2))
 	player.on_kill()
 	if e == boss:
 		hud.flash_message("莫德雷德倒下了！", 2.5)
@@ -310,6 +324,10 @@ func _physics_process(dt: float) -> void:
 	if over:
 		return
 	run_time += dt
+	if Input.is_action_just_pressed("interact") and not hud.choosing():
+		var event := nearby_event()
+		if event:
+			event.interact()
 	if portal_open and not hud.choosing() and is_instance_valid(player) and not player.dead:
 		if player.global_position.distance_to(portal.global_position) < 34.0:
 			_enter_portal()
@@ -329,6 +347,17 @@ func _enter_portal() -> void:
 	hud.show_choices(picks, _apply_upgrade)
 
 func _apply_upgrade(u: Dictionary) -> void:
+	var before := player.synergies()
+	grant_upgrade(u)
+	get_tree().paused = false
+	start_floor(floor_n + 1)
+	if player.synergies() == before:
+		hud.flash_message("第 %d 层 · %s" % [floor_n, ["", "卡美洛地下金库", "霓虹墓窟", "叛逆者王座"][floor_n]], 2.2)
+
+## 所有来源共用效果，只有传送门回调推进楼层。
+func grant_upgrade(u: Dictionary) -> void:
+	var before := player.synergies()
+	player.blessings[u.id] = player.blessing_level(u.id) + 1
 	Sfx.play("pick", 0.0)
 	match u.id:
 		"dmg": player.dmg_mult *= 1.2
@@ -342,9 +371,10 @@ func _apply_upgrade(u: Dictionary) -> void:
 			player.extra_bolts += 1
 		"steal": player.lifesteal += 3
 		"cd": player.skill_cd_mult *= 0.75
-	get_tree().paused = false
-	start_floor(floor_n + 1)
-	hud.flash_message("第 %d 层 · %s" % [floor_n, ["", "卡美洛地下金库", "霓虹墓窟", "叛逆者王座"][floor_n]], 2.2)
+	hud.flash_message("获得赐福：%s · 等级 %d" % [u.name, player.blessing_level(u.id)], 2.2)
+	for synergy in player.synergies():
+		if synergy not in before:
+			hud.flash_message("赐福联动：" + synergy, 3.0)
 
 func _on_player_died(cause: String) -> void:
 	_finish(false, cause)
@@ -455,3 +485,49 @@ func spawn_bolt(pos: Vector2, vel: Vector2, dmg: int, from_player: bool, color: 
 	b.position = pos
 	level.add_child(b)
 	return b
+
+## 房间事件和奖励使用独立用途的子种子。
+func _build_events() -> void:
+	events.clear()
+	for i in gen.events.size():
+		var info: Dictionary = gen.events[i]
+		var event := RoomEvent.new()
+		event.game = self
+		event.kind = info.kind
+		event.position = cell_center(info.cell)
+		event.rng.seed = GameData.sub_seed(floor_n, 5) + i * 7919
+		level.add_child(event)
+		events.append(event)
+
+func nearby_event() -> RoomEvent:
+	if not is_instance_valid(player) or player.dead or over:
+		return null
+	var nearest: RoomEvent = null
+	var distance := 72.0
+	for event in events:
+		if not is_instance_valid(event) or event.used:
+			continue
+		var d := player.position.distance_to(event.position)
+		if d < distance and line_of_sight(player.position, event.position):
+			distance = d
+			nearest = event
+	return nearest
+
+func drop_coins(pos: Vector2, amount: int) -> RoomEvent:
+	var coin := RoomEvent.new()
+	coin.game = self
+	coin.kind = "coin"
+	coin.amount = amount
+	coin.position = pos
+	level.add_child(coin)
+	return coin
+
+func offer_blessings(rng: RandomNumberGenerator) -> void:
+	var pool := UPGRADES.duplicate()
+	var picks := []
+	for i in 3:
+		picks.append(pool.pop_at(rng.randi_range(0, pool.size() - 1)))
+	get_tree().paused = true
+	hud.show_choices(picks, func(u):
+		grant_upgrade(u)
+		get_tree().paused = false)

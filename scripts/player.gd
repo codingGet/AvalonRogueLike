@@ -27,6 +27,14 @@ var skill_cd_mult := 1.0
 var range_mult := 1.0
 var extra_bolts := 0
 var lifesteal := 0
+var blessings := {}
+var dash_charges := 0
+var swift_t := 0.0
+var attack_count := 0
+var orbit_angle := 0.0
+var _zone_tick := 0.0
+var flames: Array[Dictionary] = []
+var blessing_rng := RandomNumberGenerator.new()
 
 var aim_dir := Vector2.DOWN
 var cd_primary := 0.0
@@ -59,6 +67,7 @@ var _fx: Array[Dictionary] = []   # 挥砍/突刺/新星的残影
 func reset_floor_passive() -> void:
 	rose_used = false
 	still_t = 0.0
+	flames.clear()
 
 func passive_tick(dt: float, moving: bool) -> void:
 	combo_t = maxf(0.0, combo_t - dt)
@@ -76,6 +85,8 @@ func effective_atk_speed() -> float:
 
 ## 冲刺轨迹按线段检测，每次冲刺每个敌人只命中一次。
 func dash_passive(from: Vector2, to: Vector2) -> void:
+	if blessing_level("fire") > 0:
+		flames.append({"from": from, "to": to, "life": 1.5})
 	if data.id != "lancelot_evil":
 		return
 	for e in _enemies():
@@ -85,6 +96,7 @@ func dash_passive(from: Vector2, to: Vector2) -> void:
 
 func setup(g: Node, char_data: Dictionary) -> void:
 	game = g
+	blessing_rng.seed = GameData.sub_seed(0, 7)
 	data = char_data
 	color = GameData.faction_color(data.id)
 	max_hp = int(round(data.hp * (1.0 + 0.08 * Progress.talent_level("body"))))
@@ -126,6 +138,7 @@ func cooldown_ratio(which: String) -> float:
 func _physics_process(dt: float) -> void:
 	if dead:
 		return
+	blessing_tick(dt)
 	cd_primary -= dt
 	cd_secondary -= dt
 	cd_dash -= dt
@@ -160,7 +173,7 @@ func _physics_process(dt: float) -> void:
 		Sfx.play("lock", 0.0, 0.0, 1.0 if lock_on else 0.8)
 
 	var tc = game.hud.touch if GameData.touch_mode else null
-	var touch_dash: bool = tc != null and cd_dash <= 0.0 and tc.take_dash()
+	var touch_dash: bool = tc != null and (cd_dash <= 0.0 or dash_charges > 0) and tc.take_dash()
 	_update_dash_buffer(dt)   # 先处理旧请求，新按下的缓冲从下一帧开始计时
 	if Input.is_action_just_pressed("dash") or touch_dash:
 		var dir := move if move.length() > 0.1 else aim_dir
@@ -191,7 +204,7 @@ func _physics_process(dt: float) -> void:
 
 ## 前半段最多缓冲 0.15 秒；后半段立即取消动画并冲刺，冷却照常消耗。
 func request_dash(dir: Vector2) -> void:
-	if cd_dash > 0.0:
+	if cd_dash > 0.0 and dash_charges <= 0:
 		return
 	if _melee_attack and visual.attacking() and not visual.can_cancel_attack():
 		_dash_buffer = 0.15
@@ -202,7 +215,7 @@ func request_dash(dir: Vector2) -> void:
 func _update_dash_buffer(dt: float) -> void:
 	if _dash_buffer <= 0.0:
 		return
-	if cd_dash <= 0.0 and (not visual.attacking() or visual.can_cancel_attack()):
+	if (cd_dash <= 0.0 or dash_charges > 0) and (not visual.attacking() or visual.can_cancel_attack()):
 		_start_dash(_buffer_dir)
 	else:
 		_dash_buffer = maxf(0.0, _dash_buffer - dt)
@@ -216,7 +229,11 @@ func _start_dash(dir: Vector2) -> void:
 	_dash_hits.clear()
 	_dash_dir = dir
 	_dash_t = DASH_TIME
-	cd_dash = dash_cd
+	if cd_dash > 0.0 and dash_charges > 0:
+		dash_charges -= 1
+	else:
+		cd_dash = dash_cd
+	swift_t = 1.0 + DASH_TIME
 	invuln = maxf(invuln, DASH_TIME + 0.06)
 	Sfx.play("dash", 0.1)
 	Fx.vibrate(10, 0.35)
@@ -226,7 +243,7 @@ func _start_dash(dir: Vector2) -> void:
 func deal_hit(enemy: Enemy, amount: int, knock: Vector2, tier: String, heavy := false) -> void:
 	if enemy.dead or enemy.state == "rage":
 		return
-	var mult := 1.0
+	var mult := 1.0 + (0.3 * blessing_level("swift") if swift_t > 0.0 else 0.0)
 	match data.id:
 		"arthur":
 			if global_position.distance_to(enemy.global_position) <= 140.0:
@@ -243,6 +260,8 @@ func deal_hit(enemy: Enemy, amount: int, knock: Vector2, tier: String, heavy := 
 		"oberon":
 			if tier != "":
 				enemy.marked = true
+	if blessing_level("frost") > 0 and blessing_rng.randf() < 0.2:
+		enemy.apply_frost(2.0 * blessing_level("frost"), false)
 	var critical := randf() < crit_chance
 	enemy.take_damage(int(round(amount * mult * (1.6 if critical else 1.0))), knock, tier, critical, heavy)
 	if data.id == "morgana":
@@ -316,6 +335,10 @@ func _use(w: Dictionary, primary: bool) -> void:
 		cd_primary = w.cooldown / effective_atk_speed()
 	else:
 		cd_secondary = w.cooldown * skill_cd_mult
+	if w.has("damage"):
+		attack_count += 1
+		if blessing_level("thunder") > 0 and attack_count % 5 == 0:
+			call_thunder()
 	var origin := hit_center()
 	var hits := 0
 	if w.type == "arc" or w.type == "thrust":
@@ -359,7 +382,7 @@ func _use(w: Dictionary, primary: bool) -> void:
 			if not visual.attacking():
 				visual.face(aim_dir)
 				visual.play_attack(clampf((cd_primary if primary else cd_secondary) * 0.9, 0.16, 0.3))
-			var n: int = w.count + extra_bolts
+			var n: int = w.count + extra_bolts + blessing_level("sword")
 			var spread := deg_to_rad(maxf(w.spread, 8.0 * (n - 1)))
 			for i in n:
 				var a := aim_dir.angle()
@@ -383,6 +406,10 @@ func _use(w: Dictionary, primary: bool) -> void:
 			var amount := int(max_hp * w.amount)
 			heal(amount)
 			_fx.append({"type": "nova", "radius": 60.0, "t": 0.0, "dur": 0.4, "color": Color(0.4, 1.0, 0.7)})
+	if w.type in ["arc", "thrust"]:
+		for i in blessing_level("sword"):
+			var dir := aim_dir.rotated((i - (blessing_level("sword") - 1) * 0.5) * 0.12)
+			game.spawn_bolt(origin + dir * 18.0, dir * 520.0, _dmg(w), true, Color.CYAN, 7.0, 99 if blessing_level("parry") > 0 else 0, 0.0)
 	_attack_mult = 1.0
 	if hits > 0:
 		Sfx.play("hit", 0.1, 0.0, 0.9 if primary else 0.75)
@@ -412,8 +439,9 @@ func heal(amount: int) -> void:
 
 func on_kill() -> void:
 	kills += 1
-	if lifesteal > 0:
-		heal(lifesteal)
+	var amount := lifesteal + 3 * blessing_level("blood")
+	if amount > 0:
+		heal(amount)
 
 func take_damage(amount: int, knock: Vector2, cause: String) -> void:
 	if dead or invuln > 0.0:
@@ -455,6 +483,14 @@ func _draw() -> void:
 	if dead:
 		return
 	var o := Vector2(0, -22)
+	# 光球与火焰用世界坐标转换，移动后轨迹仍留在地面。
+	for flame in flames:
+		draw_line(to_local(flame.from), to_local(flame.to), Color(1.0, 0.28, 0.05, flame.life / 1.5 * 0.5), 34.0)
+	if blessing_level("orbit") > 0:
+		for i in 2:
+			var orb := o + Vector2.from_angle(orbit_angle + i * PI) * 58.0
+			draw_circle(orb, 13.0, Color(0.3, 0.8, 1.0, 0.25))
+			draw_circle(orb, 7.0, Color(0.7, 0.95, 1.0))
 	# 瞄准指示
 	var tip := o + aim_dir * 38.0
 	var side := aim_dir.orthogonal() * 6.0
@@ -495,3 +531,62 @@ func _draw() -> void:
 				var cc: Color = f.color
 				draw_arc(o, rr, 0, TAU, 48, Color(cc.r, cc.g, cc.b, k), 4.0)
 				draw_circle(o, rr, Color(cc.r, cc.g, cc.b, 0.12 * k))
+
+## 赐福等级与联动使用同一判定，卡片可以预览新获得的组合。
+func blessing_level(id: String) -> int:
+	return int(blessings.get(id, 0))
+
+func synergies(extra := "") -> Array[String]:
+	var out: Array[String] = []
+	if (blessing_level("fire") > 0 or extra == "fire") and (blessing_level("swift") > 0 or extra == "swift"):
+		out.append("烈焰疾行")
+	if (blessing_level("thunder") > 0 or extra == "thunder") and (blessing_level("frost") > 0 or extra == "frost"):
+		out.append("极寒雷霆")
+	if (blessing_level("sword") > 0 or extra == "sword") and (blessing_level("parry") > 0 or extra == "parry"):
+		out.append("贯穿剑气")
+	return out
+
+func flame_damage() -> int:
+	return int(round(4 * blessing_level("fire") * dmg_mult * (2.0 if blessing_level("swift") > 0 else 1.0)))
+
+func blessing_tick(dt: float) -> void:
+	swift_t = maxf(0.0, swift_t - dt)
+	orbit_angle += dt * 3.0
+	for flame in flames:
+		flame.life -= dt
+	flames = flames.filter(func(f): return f.life > 0.0)
+	_zone_tick -= dt
+	if _zone_tick > 0.0:
+		return
+	_zone_tick = 0.25
+	for enemy in _enemies():
+		# 同一敌人站在重叠火焰里每次只受一次伤害。
+		for flame in flames:
+			if enemy.position.distance_to(Geometry2D.get_closest_point_to_segment(enemy.position, flame.from, flame.to)) < 22.0 + enemy.radius and game.line_of_sight(enemy.position, flame.to):
+				deal_hit(enemy, flame_damage(), Vector2.ZERO, "")
+				break
+		if blessing_level("orbit") > 0:
+			for i in 2:
+				var orb := hit_center() + Vector2.from_angle(orbit_angle + i * PI) * 58.0
+				if orb.distance_to(enemy.hit_center()) < 12.0 + enemy.radius and game.line_of_sight(hit_center(), enemy.hit_center()):
+					deal_hit(enemy, int(round(8 * blessing_level("orbit") * dmg_mult)), Vector2.ZERO, "")
+					break
+
+func call_thunder() -> void:
+	var target := _find_target()
+	if target == null:
+		return
+	var pos: Vector2 = target.hit_center()
+	for enemy in _enemies():
+		if enemy.hit_center().distance_to(pos) < 85.0 and game.line_of_sight(pos, enemy.hit_center()):
+			if blessing_level("frost") > 0:
+				enemy.apply_frost(2.0 * blessing_level("frost"), true)
+			deal_hit(enemy, int(round(30 * blessing_level("thunder") * dmg_mult)), Vector2.ZERO, "雷霆", true)
+	var bolt := Line2D.new()
+	bolt.points = PackedVector2Array([pos + Vector2(0, -180), pos + Vector2(-18, -90), pos + Vector2(16, -95), pos])
+	bolt.width = 5.0
+	bolt.default_color = Color(0.6, 0.9, 1.0)
+	get_parent().add_child(bolt)
+	var tween := bolt.create_tween()
+	tween.tween_property(bolt, "modulate:a", 0.0, 0.3)
+	tween.tween_callback(bolt.queue_free)

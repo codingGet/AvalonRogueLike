@@ -63,7 +63,7 @@ func setup(g: Node) -> void:
 	_msg.add_theme_constant_override("outline_size", 6)
 	add_child(_msg)
 
-	_help = _label("WASD 移动  左键 主武器  右键 技能  空格 冲刺  Q 锁敌  Esc 暂停", 14, Color(0.5, 0.62, 0.75))
+	_help = _label("WASD 移动  左键 主武器  右键 技能  空格 冲刺  Q 锁敌  E 交互  Esc 暂停", 14, Color(0.5, 0.62, 0.75))
 	_help.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	_help.position = Vector2(16, -30)
 	add_child(_help)
@@ -104,7 +104,10 @@ func _process(dt: float) -> void:
 	var p = game.player
 	if is_instance_valid(p):
 		var c := GameData.get_char(GameData.selected_id)
-		_info.text = "%s「%s」  第 %d/%d 层  敌人 %d  击杀 %d\n种子 %d" % [c.name, c.title, game.floor_n, GameData.FLOORS, game.enemies_alive, p.kills, GameData.run_seed]
+		_info.text = "%s「%s」  第 %d/%d 层  敌人 %d  击杀 %d\n种子 %d  金币 %d  冲刺充能 %d" % [c.name, c.title, game.floor_n, GameData.FLOORS, game.enemies_alive, p.kills, GameData.run_seed, game.coins, p.dash_charges]
+		var event: RoomEvent = game.nearby_event()
+		if event and not GameData.touch_mode:
+			_info.text += "\nE 交互 · " + RoomEvent.NAMES[event.kind]
 	# 触屏时键盘提示和 F 键开关都没用，藏起来给按钮让位
 	_help.visible = not GameData.touch_mode
 	_toggles.visible = not GameData.touch_mode
@@ -160,7 +163,7 @@ func show_choices(options: Array, on_pick: Callable) -> void:
 	_clear_choice()
 	_choice = _panel_root()
 	var v := _choice.get_child(0).get_child(0) as VBoxContainer
-	v.add_child(_label("传送门开启 —— 选择一项圆桌赐福", 28, Color(0.85, 0.97, 1.0)))
+	v.add_child(_label("选择一项圆桌赐福", 28, Color(0.85, 0.97, 1.0)))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 18)
 	v.add_child(row)
@@ -168,9 +171,14 @@ func show_choices(options: Array, on_pick: Callable) -> void:
 	for i in options.size():
 		var o: Dictionary = options[i]
 		var b := Button.new()
-		b.custom_minimum_size = Vector2(240, 150)
-		b.text = "%s\n\n%s\n\n[%d]" % [o.name, o.desc, i + 1]
-		b.add_theme_font_size_override("font_size", 18)
+		b.custom_minimum_size = Vector2(310, 220)
+		var links: Array[String] = game.player.synergies(o.id)
+		var existing: Array[String] = game.player.synergies()
+		var preview := "暂无联动"
+		if not links.is_empty():
+			preview = ("已有联动：" if links == existing else "触发联动：") + "、".join(links)
+		b.text = "%s · %s · 等级 %d\n\n%s\n\n%s\n[%d]" % [o.name, "稀有" if o.id in ["sword", "fire", "blood", "thunder", "frost", "orbit", "parry", "swift"] else "普通", game.player.blessing_level(o.id) + 1, o.desc, preview, i + 1]
+		b.add_theme_font_size_override("font_size", 16)
 		b.add_theme_stylebox_override("normal", _box(c.darkened(0.3), Color(0.03, 0.05, 0.1, 0.95)))
 		b.add_theme_stylebox_override("hover", _box(c, Color(0.06, 0.09, 0.16, 1.0), 3))
 		b.add_theme_stylebox_override("pressed", _box(Color.WHITE, Color(0.06, 0.09, 0.16, 1.0), 3))
@@ -374,3 +382,30 @@ func show_end(victory: bool, lines: String) -> void:
 	back.custom_minimum_size = Vector2(240, 56)
 	add_child(_end)
 	again.grab_focus()
+
+## 商店复用选择遮罩；购买后留在商店，关闭才恢复战斗。
+func show_shop(shop: RoomEvent) -> void:
+	_clear_choice()
+	get_tree().paused = true
+	_choice = _panel_root()
+	var v := _choice.get_child(0).get_child(0) as VBoxContainer
+	v.add_child(_label("霓虹商店 · 金币 %d" % game.coins, 28, Color.CYAN))
+	var row := HBoxContainer.new()
+	v.add_child(row)
+	for i in 3:
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(260, 120)
+		b.text = "%s\n%d 金币%s" % [["回复 40% 生命", "随机赐福", "备用冲刺充能 +1"][i], shop.price(i), "（售罄）" if shop.sold.has(i) else ""]
+		b.disabled = shop.sold.has(i) or game.coins < shop.price(i)
+		b.pressed.connect(func():
+			if shop.buy(i):
+				show_shop(shop))
+		row.add_child(b)
+	var close := Button.new()
+	close.text = "离开商店"
+	close.custom_minimum_size = Vector2(260, 48)
+	close.pressed.connect(func():
+		_clear_choice()
+		get_tree().paused = false)
+	v.add_child(close)
+	add_child(_choice)

@@ -11,6 +11,8 @@ var color := GameData.EVIL
 var max_hp := 30
 var hp := 30
 var speed := 120.0
+var slow_t := 0.0
+var freeze_t := 0.0
 var radius := 15.0
 var dead := false
 var is_boss := false
@@ -127,6 +129,12 @@ func dash_time() -> float:
 func _physics_process(dt: float) -> void:
 	if dead:
 		return
+	slow_t = maxf(0.0, slow_t - dt)
+	freeze_t = maxf(0.0, freeze_t - dt)
+	if freeze_t > 0.0 and state != "rage":
+		velocity = Vector2.ZERO
+		visual.set_motion(Vector2.ZERO)
+		return
 	# 变身期间原地无敌，不受击退、分离转向或玩家死亡分支影响。
 	if state == "rage":
 		state_t += dt
@@ -221,7 +229,7 @@ func _physics_process(dt: float) -> void:
 		var min_d: float = radius + o.radius + 6.0
 		if dist < min_d and dist > 0.01:
 			sep += v / dist * (min_d - dist) / min_d
-	velocity = desired * speed + sep * 120.0 + knock_vel
+	velocity = (desired * speed + sep * 120.0) * (0.6 if slow_t > 0.0 else 1.0) + knock_vel
 	knock_vel = knock_vel.lerp(Vector2.ZERO, 1.0 - exp(-10.0 * dt))
 	move_and_slide()
 	visual.set_motion(get_real_velocity())
@@ -473,3 +481,10 @@ func _draw_warning_sector(outer: float, inner: float, direction: float, half: fl
 			draw_colored_polygon(PackedVector2Array([Vector2.ZERO, a * outer, b * outer]), tint)
 		else:
 			draw_colored_polygon(PackedVector2Array([a * inner, a * outer, b * outer, b * inner]), tint)
+
+## 减速不永久修改基础移速；冻结同时停止动作计时。
+func apply_frost(duration: float, frozen: bool) -> void:
+	slow_t = maxf(slow_t, duration)
+	if frozen:
+		freeze_t = maxf(freeze_t, duration)
+	visual.hit_flash()

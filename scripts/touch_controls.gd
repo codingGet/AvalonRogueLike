@@ -69,6 +69,8 @@ func _layout() -> void:
 		"pause": {"pos": Vector2(s.x - 54, 54), "r": 34.0, "action": "", "label": "Ⅱ", "col": Color(0.8, 0.9, 1.0)},
 		"auto": {"pos": Vector2(s.x - 140, 54), "r": 36.0, "action": "", "label": "自动", "col": Color(0.55, 1.0, 0.6)},
 	}
+	if game and game.nearby_event() != null:
+		_buttons["interact"] = {"pos": Vector2(s.x - 420, s.y - 240), "r": 42.0, "action": "interact", "label": "交互", "col": Color.LIME_GREEN}
 	# 从各自的屏幕边缘缩放距离，保留圆间空隙。
 	for id in _buttons:
 		var b: Dictionary = _buttons[id]
@@ -184,6 +186,11 @@ func _press_button(finger: int, id: String, pos: Vector2) -> void:
 		Settings.save()
 		game.hud.flash_message("自动攻击：" + ("开" if Settings.auto_attack else "关"), 1.2)
 		Sfx.play("click", 0.0)
+		return
+	if id == "interact":
+		var event: RoomEvent = game.nearby_event()
+		if event:
+			event.interact()
 		return
 	_btn_finger[finger] = id
 	_btn_start[id] = pos

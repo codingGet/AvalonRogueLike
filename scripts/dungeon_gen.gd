@@ -11,6 +11,7 @@ const PILLAR := 2
 
 var grid := PackedByteArray()
 var rooms: Array[Rect2i] = []
+var events: Array[Dictionary] = []
 var start_room := 0
 var exit_room := 0
 var lamps: Array[Vector2i] = []
@@ -34,6 +35,7 @@ func is_solid(c: Vector2i) -> bool:
 func generate(seed_value: int, floor_n: int) -> int:
 	for attempt in 50:
 		if _try(seed_value + attempt * 7777, floor_n):
+			_mark_events(seed_value, floor_n)
 			return attempt
 	push_error("DungeonGen: 50 次都没生成出合格地图, seed=%d" % seed_value)
 	return -1
@@ -174,3 +176,16 @@ func room_floor_cells(ri: int) -> Array[Vector2i]:
 
 func grid_hash() -> int:
 	return hash(grid) ^ (start_room * 31 + exit_room * 131)
+
+## 事件只读完成的地图，独立随机数不推进地图或刷怪序列。
+func _mark_events(seed_value: int, floor_n: int) -> void:
+	events.clear()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = posmod(seed_value * 31 + floor_n * 104729 + 6971, 2147483647)
+	var candidates: Array[int] = []
+	for ri in rooms.size():
+		if ri != start_room and ri != exit_room:
+			candidates.append(ri)
+	for i in rng.randi_range(2, 3):
+		var ri: int = candidates.pop_at(rng.randi_range(0, candidates.size() - 1))
+		events.append({"room": ri, "kind": ["chest", "altar", "shop", "spring"][rng.randi_range(0, 3)], "cell": rooms[ri].get_center()})

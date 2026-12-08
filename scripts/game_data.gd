@@ -181,6 +181,9 @@ func _parse_debug_args() -> void:
 			var et: Node = load("res://tests/enemy_attack_anim.gd").new()
 			et.process_mode = Node.PROCESS_MODE_ALWAYS
 			add_child.call_deferred(et)
+		elif a == "--roomstest":
+			var rt: Node = load("res://tests/rooms_upgrades.gd").new()
+			add_child.call_deferred(rt)
 		elif a == "--elitetest":
 			var ep: Node = load("res://tests/elite_passive.gd").new()
 			add_child.call_deferred(ep)
@@ -300,6 +303,7 @@ func _setup_input() -> void:
 	_add_key("skill", [KEY_K])
 	_add_key("dash", [KEY_SPACE, KEY_SHIFT])
 	_add_key("lock_target", [KEY_Q])
+	_add_key("interact", [KEY_E])
 	_add_key("toggle_ai", [KEY_F1])
 	_add_key("toggle_feel", [KEY_F2])
 	_add_key("toggle_shader", [KEY_F3])
@@ -321,13 +325,24 @@ func _autotest_step(dt: float) -> void:
 		var expected: int = game.elite_kills * 5 + game.normal_kills + game.floor_n * 10 + game.bosses_killed * 50 + 30
 		var meta_ok: bool = game.earned_shards == expected and Progress.shards == expected and Progress.victories == 1 and Progress.best_floor == FLOORS
 		print("AUTOTEST meta: earned=", game.earned_shards, " total=", Progress.shards, " correct=", meta_ok)
-		print("AUTOTEST end: sfx_loaded=", Sfx.loaded_count(), " music=", ResourceLoader.exists("res://assets/audio/music/boss.wav"), " victory=", game.player.hp > 0, " floor=", game.floor_n, " log=", _auto_log)
+		print("AUTOTEST end: sfx_loaded=", Sfx.loaded_count(), " music=", ResourceLoader.exists("res://assets/audio/music/boss.wav"), " victory=", game.player.hp > 0, " floor=", game.floor_n, " blessings=", game.player.blessings, " log=", _auto_log)
 		Sfx.quit_clean(0 if game.floor_n == FLOORS and game.player.hp > 0 and meta_ok else 1)
 		return
 	game.player.invuln = 99.0
 	if game.hud.choosing():
 		_auto_log.append("pick@%d" % game.floor_n)
-		game.hud._choice.get_child(0).get_child(0).get_child(1).get_child(0).emit_signal("pressed")
+		var row: Node = game.hud._choice.get_child(0).get_child(0).get_child(1)
+		var chosen := 0
+		for i in row.get_child_count():
+			if row.get_child(i).text.contains("稀有"):
+				chosen = i
+				break
+		var levels_before: int = game.player.blessings.values().reduce(func(total, value): return total + value, 0)
+		row.get_child(chosen).emit_signal("pressed")
+		var levels_after: int = game.player.blessings.values().reduce(func(total, value): return total + value, 0)
+		if levels_after != levels_before + 1:
+			push_error("AUTOTEST 赐福选择未生效")
+			Sfx.quit_clean(1)
 		return
 	if not game.portal_open:
 		var es := get_tree().get_nodes_in_group("enemies")

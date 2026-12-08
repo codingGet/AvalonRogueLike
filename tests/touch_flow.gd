@@ -200,6 +200,14 @@ func _run() -> void:
 	Settings.auto_attack = old_auto
 	Settings.save()
 
+	# 新交互按钮也参与镜像和最大尺寸布局检查。
+	var fountain := RoomEvent.new()
+	fountain.game = game
+	fountain.kind = "spring"
+	fountain.position = p.position
+	game.level.add_child(fountain)
+	game.events.append(fountain)
+	p.set_physics_process(false)
 	# 自定义：镜像、透明度和三种屏幕比例下的最大按钮。
 	Settings.left_handed = true
 	Settings.button_opacity = 0.3
@@ -235,6 +243,19 @@ func _run() -> void:
 	Settings.button_size = 1.0
 	Settings.left_handed = false
 	tc._layout()
+	_check(tc._buttons.has("interact"), "靠近事件才显示交互按钮")
+	p.hp = p.max_hp - 30
+	var before_interact: int = p.hp
+	var interact_pos: Vector2 = tc._buttons["interact"].pos
+	_touch(9, interact_pos, true)
+	_touch(9, interact_pos, false)
+	await _wait(0.05)
+	_check(fountain.used and p.hp > before_interact, "真实触摸交互按钮使用圣杯泉")
+	tc._layout()
+	_check(not tc._buttons.has("interact"), "事件使用后交互按钮消失")
+	game.events.erase(fountain)
+	fountain.queue_free()
+	p.set_physics_process(true)
 	Settings.vibration = true
 	var requests: int = Fx.vibration_requests
 	Fx.vibrate(40)
