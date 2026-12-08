@@ -174,7 +174,7 @@ html, body { overflow: hidden; margin: 0; width: 100%; height: 100%; }
     return [parseFloat(style.paddingLeft) * sx, parseFloat(style.paddingTop) * sy,
       parseFloat(style.paddingRight) * sx, parseFloat(style.paddingBottom) * sy].map(n => Number.isFinite(n) ? n : 0);
   };
-  const files = {"index.wasm": [{"name": "index.w1.wasm", "size": 19757377}, {"name": "index.w2.wasm", "size": 19757377}], "index.pck": [{"name": "index.p1.bin", "size": 8388608}, {"name": "index.p2.bin", "size": 8388608}, {"name": "index.p3.bin", "size": 3482004}]};
+  const files = {"index.wasm": [{"name": "index.w1.wasm", "size": 19757377}, {"name": "index.w2.wasm", "size": 19757377}], "index.pck": [{"name": "index.p1.bin", "size": 8388608}, {"name": "index.p2.bin", "size": 8388608}, {"name": "index.p3.bin", "size": 8388608}, {"name": "index.p4.bin", "size": 689892}]};
   const total = Object.values(files).flat().reduce((n, p) => n + p.size, 0);
   const loaded = new Map();
   const active = new Set();
@@ -302,7 +302,7 @@ html, body { overflow: hidden; margin: 0; width: 100%; height: 100%; }
 </script>
 <script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":20259220,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":25855716,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 

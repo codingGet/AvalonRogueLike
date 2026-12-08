@@ -1,4 +1,4 @@
-const CACHE = 'avalon-dcdd4940ef';
+const CACHE = 'avalon-1dc64143ab';
 const CORE = ["./", "./index.html", "./index.js", "./index.audio.worklet.js", "./index.audio.position.worklet.js", "./index.png", "./manifest.webmanifest", "./pwa/icon-192.png", "./pwa/icon-512.png"];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(CORE)).then(() => self.skipWaiting()));
