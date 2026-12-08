@@ -1,7 +1,7 @@
 extends Node
 ## 全局数据：角色表、本局种子、调试开关、输入映射、中文字体。
 
-const GOOD := Color(0.22, 0.84, 1.0)   # 正义方：青蓝霓虹
+const GOOD := Color("22e6ef")   # 正义方：青蓝霓虹
 const EVIL := Color(1.0, 0.25, 0.36)   # 邪恶方：猩红霓虹
 const FLOORS := 3
 
@@ -87,6 +87,8 @@ var toggles := {"ai": true, "feel": true, "shader": true, "debug_path": false}
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_setup_font()
+	get_tree().root.theme = UiTheme.build()
+	ThemeDB.get_default_theme().merge_with(get_tree().root.theme)
 	_setup_input()
 	_parse_debug_args()
 	if OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios"):

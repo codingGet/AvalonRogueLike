@@ -19,13 +19,8 @@ func _ready() -> void:
 	var panel := PanelContainer.new()
 	panel.name = "TalentPanel"
 	panel.custom_minimum_size = Vector2(620, 0)
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.02, 0.04, 0.09, 0.98)
-	sb.border_color = GameData.GOOD
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(6)
-	for side in ["left", "right", "top", "bottom"]:
-		sb.set("content_margin_" + side, 24.0)
+	var sb := UiTheme.box(UiTheme.CYAN, UiTheme.INK, 2, 8)
+	sb.set_content_margin_all(24)
 	panel.add_theme_stylebox_override("panel", sb)
 	center.add_child(panel)
 	var v := VBoxContainer.new()
@@ -37,13 +32,15 @@ func _ready() -> void:
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(v)
 	_balance = Label.new()
-	_balance.add_theme_font_size_override("font_size", 24)
+	_balance.add_theme_font_size_override("font_size", 28)
+	_balance.add_theme_color_override("font_color", Color.GOLD)
 	v.add_child(_balance)
 	for id in Progress.TALENTS:
 		var info: Dictionary = Progress.TALENTS[id]
 		var label := Label.new()
 		label.text = info.name + "　" + info.desc
 		label.add_theme_font_size_override("font_size", 18)
+		label.add_theme_color_override("font_color", UiTheme.MUTED.lightened(0.25))
 		v.add_child(label)
 		var button := Button.new()
 		button.custom_minimum_size.y = 44

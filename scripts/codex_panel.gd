@@ -54,10 +54,16 @@ func _column(parent: Control, title: String) -> VBoxContainer:
 	column.custom_minimum_size.x = 290
 	parent.add_child(column)
 	_text(column, title)
+	var heading := column.get_child(0) as Label
+	heading.add_theme_font_size_override("font_size", 28)
+	heading.add_theme_color_override("font_color", UiTheme.CYAN)
+	column.add_theme_constant_override("separation", 12)
 	return column
 
 func _text(parent: Control, text: String) -> void:
 	var label := Label.new()
 	label.text = text
+	label.add_theme_font_size_override("font_size", 17)
+	label.add_theme_color_override("font_color", UiTheme.MUTED.lightened(0.3))
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	parent.add_child(label)

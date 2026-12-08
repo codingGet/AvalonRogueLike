@@ -27,6 +27,7 @@ func _run() -> void:
 	var game := get_tree().current_scene
 	var hud = game.hud
 	print("UITEST start")
+	_test_art_ui(game)
 	_test_portability(game)
 
 	# 1. 暂停
@@ -232,3 +233,51 @@ func _test_portability(game: Node) -> void:
 		file.close()
 	else:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(isolated))
+
+## 美术回归检查逻辑状态，画面与触屏截图由实机验收。
+func _test_art_ui(game: Node) -> void:
+	var hud: Hud = game.hud
+	var theme := get_tree().root.theme
+	_check(theme.has_stylebox("hover", "Button") and theme.default_font == ThemeDB.fallback_font, "根窗口应用统一主题且保留中文字体")
+	_check((theme.get_stylebox("normal", "Button") as StyleBoxFlat).corner_radius_top_left == 6, "按钮统一六像素圆角")
+	_check(theme.has_icon("grabber", "HSlider") and theme.has_icon("checked", "CheckBox") and theme.has_icon("checked", "CheckButton"), "滑块与勾选控件使用生成图标")
+	_check(hud._bars.draw.is_connected(hud._draw_bars) and hud.COOLDOWN_SLOTS == ["skill", "dash"] and hud._health_fill.gradient.get_point_count() == 3, "HUD 冷却圆环和渐变生命条已连接绘制")
+	_check(not hud._toggles.visible and not hud._info.text.contains("种子") and hud._coin_icon != null, "开关默认隐藏、HUD 去除种子并使用金币图标")
+	var age: float = hud._hint_age
+	for key in [KEY_F1, KEY_F2, KEY_F3, KEY_F4, KEY_F5, KEY_F6]:
+		var e := InputEventKey.new()
+		e.keycode = key
+		e.pressed = true
+		hud._input(e)
+		hud._process(0.0)
+		_check(hud._toggles.visible and is_equal_approx(hud._toggle_t, 4.0), "F 键触发四秒状态提示")
+	hud._process(3.7)
+	_check(hud._toggles.visible and hud._toggles.modulate.a < 1.0, "状态提示四秒内渐隐")
+	hud._process(0.4)
+	_check(not hud._toggles.visible, "状态提示四秒后隐藏")
+	hud._hint_age = 8.5
+	hud._process(0.0)
+	_check(hud._help.visible and is_equal_approx(hud._help.modulate.a, 0.5), "底部提示八秒后淡出")
+	hud._hint_age = 9.0
+	hud._process(0.0)
+	_check(not hud._help.visible, "底部提示淡出后不再常驻")
+	hud._hint_age = age
+	var hp: int = game.player.hp
+	game.player.hp = game.player.max_hp
+	hud._process(0.0)
+	game.player.hp = int(game.player.max_hp * 0.2)
+	hud._process(0.1)
+	_check(is_equal_approx(hud._hp_trail, 1.0), "受伤白色残血拖尾短暂保留")
+	_check(hud._health_frame.border_color.r == GameData.EVIL.r and hud._health_frame.border_color.a < 1.0, "低于三成生命边框变红并脉动" )
+	hud._process(0.5)
+	_check(hud._hp_trail < 1.0 and hud._hp_trail > hud._hp_last, "残血拖尾缓慢追赶真实生命")
+	game.player.hp = hp
+	hud._process(0.0)
+	for child in game.level.get_children():
+		if child is DungeonView:
+			var mat := child.void_background.material as ShaderMaterial
+			_check(child.void_background.z_index < 0 and mat.shader != null, "地牢底层存在虚空背景")
+			var quality: int = Settings.quality
+			Settings.set_quality(2)
+			_check(not mat.get_shader_parameter("animate"), "低画质冻结虚空动画")
+			Settings.set_quality(quality)

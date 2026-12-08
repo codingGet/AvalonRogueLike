@@ -1,6 +1,6 @@
 class_name Hud
 extends CanvasLayer
-## HUD：头像血条、层数/种子、技能冷却、开关状态、Boss 血条、提示、升级三选一、结算。
+## HUD：头像血条、资源胶囊、冷却圆环、临时提示、升级三选一与结算。
 
 var game: Node
 var _portrait_frame: Panel
@@ -23,9 +23,31 @@ var touch: TouchControls  # 手机 / 平板触屏操作层
 var _help: Label
 var _text_scale := 0.0
 var _fps: Label
+var _hint_age := 0.0
+var _toggle_t := 0.0
+var _hp_trail := 1.0
+var _hp_last := 1.0
+var _hp_delay := 0.0
+var _pulse := 0.0
+var _health_frame: StyleBoxFlat
+var _health_fill: GradientTexture2D
+var _capsule: StyleBoxFlat
+var _coin_icon := preload("res://assets/props/coin.png")
+var _resources: Control
+const COOLDOWN_SLOTS := ["skill", "dash"]
 
 func setup(g: Node) -> void:
 	game = g
+	_health_frame = UiTheme.box(GameData.faction_color(GameData.selected_id), Color(0.01, 0.025, 0.055), 2, 5)
+	_health_frame.set_content_margin_all(0)
+	var gradient := Gradient.new()
+	var faction := GameData.faction_color(GameData.selected_id)
+	gradient.colors = PackedColorArray([faction.darkened(0.55), faction, faction.lightened(0.4)])
+	_health_fill = GradientTexture2D.new()
+	_health_fill.gradient = gradient
+	_health_fill.width = 300
+	_health_fill.height = 18
+	_capsule = UiTheme.box(Color(UiTheme.CYAN, 0.3), UiTheme.INK, 1, 2)
 	layer = 10
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	var c := GameData.faction_color(GameData.selected_id)
@@ -52,12 +74,17 @@ func setup(g: Node) -> void:
 	_info = _label("", 16, Color(0.75, 0.86, 0.96))
 	_info.position = Vector2(16, 108)
 	add_child(_info)
+	_resources = Control.new()
+	_resources.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_resources.draw.connect(_draw_resources)
+	add_child(_resources)
 
 	_toggles = _label("", 14, Color(0.7, 0.8, 0.9))
 	_toggles.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_toggles.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	_toggles.position = Vector2(-300, 14)
 	_toggles.size = Vector2(284, 120)
+	_toggles.visible = false
 	add_child(_toggles)
 
 	_msg = _label("", 30, Color(1, 1, 1))
@@ -69,7 +96,7 @@ func setup(g: Node) -> void:
 	_msg.add_theme_constant_override("outline_size", 6)
 	add_child(_msg)
 	_achievement = _label("", 20, Color(1.0, 0.85, 0.3))
-	_achievement.position = Vector2(16, 210)
+	_achievement.position = Vector2(16, 250)
 	add_child(_achievement)
 	Progress.achievement_earned.connect(func(title: String, reward: int):
 		_achievement_queue.append("成就达成：%s · +%d 圣杯碎片" % [title, reward]))
@@ -87,14 +114,7 @@ func setup(g: Node) -> void:
 	add_child(_fps)
 
 func _box(border: Color, bg: Color, w := 2) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
-	sb.border_color = border
-	sb.set_border_width_all(w)
-	sb.set_corner_radius_all(4)
-	sb.shadow_color = Color(border.r, border.g, border.b, 0.4)
-	sb.shadow_size = 8
-	return sb
+	return UiTheme.box(border, bg, w, 6)
 
 func _label(t: String, size_px: int, col: Color) -> Label:
 	var l := Label.new()
@@ -112,6 +132,10 @@ func flash_message(t: String, dur := 1.6) -> void:
 	_msg.modulate.a = 1.0
 
 func _process(dt: float) -> void:
+	if not get_tree().paused:
+		_hint_age += dt / maxf(Engine.time_scale, 0.0001)
+		_pulse += dt
+	_toggle_t = maxf(0.0, _toggle_t - dt / maxf(Engine.time_scale, 0.0001))
 	var text_scale := TouchUi.font_scale(get_viewport())
 	if not is_equal_approx(_text_scale, text_scale):
 		_text_scale = text_scale
@@ -121,7 +145,9 @@ func _process(dt: float) -> void:
 	_portrait_frame.position = safe.position + Vector2(16, 16)
 	_bars.position = safe.position + Vector2(110, 18)
 	_info.position = safe.position + Vector2(16, 108)
-	_fps.position = safe.position + Vector2(16, 180)
+	_resources.position = safe.position + Vector2(16, 180)
+	_resources.queue_redraw()
+	_fps.position = safe.position + Vector2(16, 218)
 	_fps.visible = Settings.show_fps
 	_fps.text = "帧率：%d" % Engine.get_frames_per_second()
 	_achievement_t -= dt
@@ -135,14 +161,26 @@ func _process(dt: float) -> void:
 	var p = game.player
 	if is_instance_valid(p):
 		var c := GameData.get_char(GameData.selected_id)
-		_info.text = "%s「%s」  第 %d/%d 层  敌人 %d  击杀 %d\n种子 %d  金币 %d  冲刺充能 %d" % [c.name, c.title, game.floor_n, GameData.FLOORS, game.enemies_alive, p.kills, GameData.run_seed, game.coins, p.dash_charges]
+		_info.text = "%s「%s」  第 %d/%d 层  敌人 %d  击杀 %d" % [c.name, c.title, game.floor_n, GameData.FLOORS, game.enemies_alive, p.kills]
+		var hp_ratio := clampf(p.hp / float(p.max_hp), 0.0, 1.0)
+		if hp_ratio < _hp_last:
+			_hp_delay = 0.35
+		_hp_last = hp_ratio
+		_health_frame.border_color = Color(GameData.EVIL, 0.55 + 0.35 * sin(_pulse * 4.0)) if hp_ratio < 0.3 else GameData.faction_color(GameData.selected_id)
+		_health_frame.shadow_color = Color(_health_frame.border_color, 0.25)
+		_hp_delay = maxf(0.0, _hp_delay - dt)
+		if hp_ratio >= _hp_trail:
+			_hp_trail = hp_ratio
+		elif _hp_delay <= 0.0 and not get_tree().paused:
+			_hp_trail = move_toward(_hp_trail, hp_ratio, dt * 0.35)
 		var event: RoomEvent = game.nearby_event()
-		_info.text += "\n" + GameData.mode_name()
 		if event and not GameData.touch_mode:
 			_info.text += "\nE 交互 · " + RoomEvent.NAMES[event.kind]
 	# 触屏时键盘提示和 F 键开关都没用，藏起来给按钮让位
-	_help.visible = not GameData.touch_mode
-	_toggles.visible = not GameData.touch_mode
+	_help.modulate.a = clampf((9.0 - _hint_age), 0.0, 1.0)
+	_help.visible = not GameData.touch_mode and _hint_age < 9.0
+	_toggles.modulate.a = clampf(_toggle_t / 0.6, 0.0, 1.0)
+	_toggles.visible = not GameData.touch_mode and _toggle_t > 0.0
 	var t := GameData.toggles
 	_toggles.text = "F1 A* 寻路 AI：%s\nF2 动作手感：%s\nF3 冷月光影：%s\nF5 显示寻路线：%s\nF6 声音：%s" % [
 		_on(t.ai), _on(t.feel), _on(t.shader and Settings.quality != 2), _on(t.debug_path), _on(not Sfx.muted)]
@@ -155,26 +193,35 @@ func _draw_bars() -> void:
 	if not is_instance_valid(p):
 		return
 	var c := GameData.faction_color(GameData.selected_id)
-	var f := ThemeDB.fallback_font
+	var f := _info.get_theme_font("font")
 	var fs := int(round(14 * TouchUi.font_scale(get_viewport())))
-	# 生命条
+	# 金属底座、渐变能量与受伤后的白色残血拖尾。
 	var w := 300.0
-	_bars.draw_rect(Rect2(0, 6, w, 18), Color(0, 0, 0, 0.7))
-	_bars.draw_rect(Rect2(0, 6, w * p.hp / float(p.max_hp), 18), c)
-	_bars.draw_rect(Rect2(0, 6, w, 18), c.lightened(0.3), false, 1.5)
+	var hp_ratio := clampf(p.hp / float(p.max_hp), 0.0, 1.0)
+	_bars.draw_style_box(_health_frame, Rect2(-3, 3, w + 6, 24))
+	_bars.draw_rect(Rect2(0, 6, w * _hp_trail, 18), Color(0.9, 0.96, 1.0, 0.7))
+	if hp_ratio > 0:
+		_bars.draw_texture_rect(_health_fill, Rect2(0, 6, w * hp_ratio, 18), false)
+	_bars.draw_line(Vector2(1, 7), Vector2(w - 1, 7), Color(0.8, 0.94, 1.0, 0.35), 1.0)
 	_bars.draw_string(f, Vector2(8, 21), "%d / %d" % [p.hp, p.max_hp], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
-	# 技能 + 冲刺冷却
+	# 外圈始终保留底轨，就绪时柔光点亮，冷却时用圆弧显示恢复进度。
 	var tm := GameData.touch_mode
-	var slots := [[("" if tm else "右键 ") + p.data.secondary.name, p.cooldown_ratio("skill")], [("" if tm else "空格 ") + "冲刺", p.cooldown_ratio("dash")]]
-	for i in slots.size():
-		var center := Vector2(22 + i * 150, 54)
-		var ratio: float = slots[i][1]
-		_bars.draw_circle(center, 16, Color(0, 0, 0, 0.7))
-		if ratio > 0.0:
-			_bars.draw_arc(center, 12, -PI / 2, -PI / 2 + TAU * (1.0 - ratio), 24, Color(0.5, 0.5, 0.55), 6)
-		else:
-			_bars.draw_circle(center, 12, c)
-		_bars.draw_string(f, center + Vector2(22, 6), slots[i][0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.85, 0.92, 1.0))
+	var titles := [str(p.data.secondary.name), "冲刺"]
+	for i in COOLDOWN_SLOTS.size():
+		var center := Vector2(22 + i * 150, 57)
+		var ratio: float = p.cooldown_ratio(COOLDOWN_SLOTS[i])
+		if ratio <= 0.0:
+			_bars.draw_circle(center, 23, Color(c, 0.07))
+			_bars.draw_arc(center, 19, 0, TAU, 48, Color(c, 0.2), 6, true)
+		_bars.draw_circle(center, 17, UiTheme.INK)
+		_bars.draw_arc(center, 18, 0, TAU, 48, Color(c, 0.2), 3, true)
+		if ratio < 1.0:
+			_bars.draw_arc(center, 18, -PI / 2, -PI / 2 + TAU * (1.0 - ratio), 48, c if ratio <= 0.0 else Color(c, 0.7), 3, true)
+		var glyph: String = titles[i].substr(0, 1)
+		var tw := f.get_string_size(glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		_bars.draw_string(f, center + Vector2(-tw * 0.5, 5), glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, c.lightened(0.4))
+		var caption: String = titles[i] if tm else (["右键 · ", "空格 · "][i] + titles[i])
+		_bars.draw_string(f, center + Vector2(26, 5), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, UiTheme.TEXT)
 	if p.lock_on:
 		_bars.draw_string(f, Vector2(0, 86), "Q 锁定中", HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 0.9, 0.3))
 	# Boss 血条
@@ -211,7 +258,7 @@ func show_choices(options: Array, on_pick: Callable) -> void:
 		var preview := "暂无联动"
 		if not links.is_empty():
 			preview = ("已有联动：" if links == existing else "触发联动：") + "、".join(links)
-		b.text = "%s · %s · 等级 %d\n\n%s\n\n%s\n[%d]" % [o.name, "稀有" if o.id in ["sword", "fire", "blood", "thunder", "frost", "orbit", "parry", "swift"] else "普通", game.player.blessing_level(o.id) + 1, o.desc, preview, i + 1]
+		b.text = "\n%s · 等级 %d\n\n%s\n\n%s\n[%d]" % [ "稀有" if o.id in ["sword", "fire", "blood", "thunder", "frost", "orbit", "parry", "swift"] else "普通", game.player.blessing_level(o.id) + 1, o.desc, preview, i + 1]
 		b.add_theme_font_size_override("font_size", int(round(16 * TouchUi.font_scale(get_viewport()))))
 		b.add_theme_stylebox_override("normal", _box(c.darkened(0.3), Color(0.03, 0.05, 0.1, 0.95)))
 		b.add_theme_stylebox_override("hover", _box(c, Color(0.06, 0.09, 0.16, 1.0), 3))
@@ -223,11 +270,21 @@ func show_choices(options: Array, on_pick: Callable) -> void:
 			_clear_choice()
 			on_pick.call(o))
 		row.add_child(b)
+		var heading := _label(o.name, 24, c.lightened(0.35))
+		heading.name = "CardTitle"
+		heading.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		heading.set_anchors_preset(Control.PRESET_TOP_WIDE)
+		heading.offset_left = 12
+		heading.offset_right = -12
+		heading.offset_top = 12
+		b.add_child(heading)
+		b.add_theme_color_override("font_color", UiTheme.MUTED.lightened(0.3))
 	add_child(_choice)
 
 func _panel_root() -> Control:
 	var root := ColorRect.new()
-	root.color = Color(0, 0, 0, 0.6)
+	root.color = Color(0.005, 0.01, 0.03, 0.82)
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -236,6 +293,8 @@ func _panel_root() -> Control:
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_theme_constant_override("separation", 20)
 	center.add_child(v)
+	var backing := UiTheme.box(Color(GameData.faction_color(GameData.selected_id), 0.5), UiTheme.INK, 1, 10)
+	v.draw.connect(func(): v.draw_style_box(backing, Rect2(Vector2(-24, -24), v.size + Vector2(48, 48))))
 	return root
 
 func _clear_choice() -> void:
@@ -245,6 +304,13 @@ func _clear_choice() -> void:
 
 func choosing() -> bool:
 	return is_instance_valid(_choice)
+
+## 调试开关提示按真实时间计时，不消费原有 F 键输入。
+func _input(e: InputEvent) -> void:
+	if e is InputEventKey and e.pressed and not e.echo:
+		var key: int = e.physical_keycode if e.physical_keycode != 0 else e.keycode
+		if key >= KEY_F1 and key <= KEY_F6:
+			_toggle_t = 4.0
 
 func _unhandled_input(e: InputEvent) -> void:
 	if e.is_action_pressed("menu"):
@@ -445,3 +511,25 @@ func show_shop(shop: RoomEvent) -> void:
 		get_tree().paused = false)
 	v.add_child(close)
 	add_child(_choice)
+
+## 紧凑资源胶囊；种子仅保留在暂停菜单。
+func _draw_resources() -> void:
+	var p = game.player
+	if not is_instance_valid(p):
+		return
+	var f := _info.get_theme_font("font")
+	var fs := _info.get_theme_font_size("font_size")
+	var values := [str(game.coins), str(p.dash_charges), GameData.mode_name()]
+	var x := 0.0
+	for i in 3:
+		var text: String = values[i]
+		var width := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 46
+		_resources.draw_style_box(_capsule, Rect2(x, -22, width, 30))
+		if i == 0:
+			_resources.draw_texture_rect(_coin_icon, Rect2(x + 7, -19, 24, 24), false)
+		elif i == 1:
+			_resources.draw_polyline(PackedVector2Array([Vector2(x + 20, -16), Vector2(x + 13, -7), Vector2(x + 23, -7), Vector2(x + 16, 2)]), UiTheme.CYAN, 2, true)
+		else:
+			_resources.draw_arc(Vector2(x + 18, -7), 6, 0, TAU, 16, Color.GOLD, 1.5, true)
+		_resources.draw_string(f, Vector2(x + 34, -1), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, UiTheme.TEXT)
+		x += width + 8

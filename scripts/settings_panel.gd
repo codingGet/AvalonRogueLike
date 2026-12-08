@@ -21,13 +21,7 @@ func _ready() -> void:
 
 	var panel := PanelContainer.new()
 	panel.custom_minimum_size = Vector2(520, 0)
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.02, 0.04, 0.09, 0.97)
-	sb.border_color = GameData.GOOD
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(6)
-	sb.shadow_color = Color(GameData.GOOD.r, GameData.GOOD.g, GameData.GOOD.b, 0.35)
-	sb.shadow_size = 10
+	var sb := UiTheme.box(UiTheme.CYAN, UiTheme.INK, 2, 8)
 	sb.content_margin_left = 28
 	sb.content_margin_right = 28
 	sb.content_margin_top = 22

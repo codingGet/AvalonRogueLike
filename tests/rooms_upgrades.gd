@@ -73,6 +73,7 @@ func _ready() -> void:
 	rng.seed = 123
 	clear()
 	check(Progress.path == "user://progress_test.cfg", "测试存档隔离")
+	check_event_art()
 	check(InputMap.action_get_events("interact")[0].physical_keycode == KEY_E, "交互动作绑定 E")
 	for floor_id in range(1, 4):
 		var a := DungeonGen.new()
@@ -265,6 +266,7 @@ func _ready() -> void:
 	check(p.synergies("fire").is_empty(), "单项赐福不会错误触发联动")
 	game.hud.show_choices([game.UPGRADES[7], game.UPGRADES[8], game.UPGRADES[9]], func(_u): pass)
 	var card: Button = game.hud._choice.get_child(0).get_child(0).get_child(1).get_child(0)
+	check(card.get_node("CardTitle").get_theme_font_size("font_size") > card.get_theme_font_size("font_size"), "赐福卡片标题大于正文且沿用阵营色")
 	check(card.text.contains("等级 1") and card.text.contains("稀有") and card.text.contains("联动"), "卡片显示等级稀有度与联动")
 	game.hud._clear_choice()
 	# 触屏仅在接近事件时提供交互按钮，远处无命中区域。
@@ -289,3 +291,25 @@ func snapshot() -> Array:
 		if e.get_parent() == game.level:
 			out.append([e.position, e.hp, e.elite, e.kind.name])
 	return out
+
+## 精灵替换不改变事件父节点和公开交互方法。
+func check_event_art() -> void:
+	for kind in RoomEvent.NAMES:
+		var prop := event(kind)
+		var height: float = prop.sprite.texture.get_height() * prop.sprite.scale.y
+		check(prop.sprite is Sprite2D and prop.sprite.texture_filter == CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS, "%s 使用线性 mipmap 精灵" % kind)
+		check(is_equal_approx(height, 22.0 if kind == "coin" else 70.0) and is_equal_approx(prop.sprite.offset.y + prop.sprite.texture.get_height() * 0.5, 0.0), "道具显示尺寸与底部对齐")
+		check(prop.name_label.get_theme_font("font") == get_tree().root.theme.default_font and prop.name_label.get_theme_font_size("font_size") == 16, "事件标签使用中文 UI 字体与十六像素字号")
+		check(is_zero_approx(prop.name_label.modulate.a), "远处标签默认透明")
+		if kind != "coin":
+			prop._process(0.25)
+			check(prop.name_label.modulate.a > 0.0, "玩家靠近标签淡入")
+			prop.position += Vector2(200, 0)
+			prop._process(0.25)
+			check(is_zero_approx(prop.name_label.modulate.a), "远离标签淡出")
+		prop.used = true
+		prop._refresh_visual()
+		check(prop.sprite.modulate.r < 0.5, "已使用道具变暗")
+		if kind == "chest":
+			check(prop.sprite.texture == load("res://assets/props/chest_open.png"), "已用宝箱切换开盖精灵")
+		prop.free()

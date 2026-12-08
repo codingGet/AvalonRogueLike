@@ -86,14 +86,7 @@ func _draw() -> void:
 	draw_line(Vector2(0, horizon), Vector2(s.x, horizon), Color(0.5, 0.9, 1.0, 0.5), 2.0)
 
 func _style(border: Color, bg: Color, width := 2) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
-	sb.border_color = border
-	sb.set_border_width_all(width)
-	sb.set_corner_radius_all(4)
-	sb.shadow_color = Color(border.r, border.g, border.b, 0.35)
-	sb.shadow_size = 6
-	return sb
+	return UiTheme.box(border, bg, width, 6)
 
 func _label(text: String, size_px: int, color := Color.WHITE) -> Label:
 	var l := Label.new()

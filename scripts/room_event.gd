@@ -1,6 +1,6 @@
 class_name RoomEvent
 extends Node2D
-## 事件与金币共用霓虹绘制；奖励随机数由自己的子种子驱动。
+## 事件与金币使用底部对齐的精灵；奖励随机数由自己的子种子驱动。
 
 const NAMES := {"chest": "宝箱", "altar": "诅咒祭坛", "shop": "商店", "spring": "圣杯泉", "coin": "金币"}
 var game: Node
@@ -40,6 +40,7 @@ func interact() -> void:
 			game.player.heal(int(round(game.player.max_hp * 0.4)))
 		"shop":
 			game.hud.show_shop(self)
+	_refresh_visual()
 	queue_redraw()
 
 func price(item: int) -> int:
@@ -56,29 +57,65 @@ func buy(item: int) -> bool:
 		2: game.player.dash_charges += 1
 	return true
 
-func _draw() -> void:
-	var c: Color = {"chest": Color.GOLD, "altar": Color.MAGENTA, "shop": Color.CYAN, "spring": Color.LIME_GREEN, "coin": Color.GOLD}[kind]
-	if used:
-		c = c.darkened(0.7)
-	if kind == "coin":
-		draw_circle(Vector2(0, -6), 7, c)
-		draw_arc(Vector2(0, -6), 10, 0, TAU, 20, Color(c, 0.4), 2)
+var sprite: Sprite2D
+var name_label: Label
+var _time := 0.0
+var _was_used := false
+var _glow := Color.WHITE
+
+func _ready() -> void:
+	_glow = {"chest": Color.GOLD, "altar": GameData.EVIL, "shop": UiTheme.CYAN, "spring": UiTheme.CYAN, "coin": Color.GOLD}[kind]
+	sprite = Sprite2D.new()
+	sprite.texture = load("res://assets/props/%s.png" % kind)
+	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	var height := 22.0 if kind == "coin" else 70.0
+	sprite.scale = Vector2.ONE * height / sprite.texture.get_height()
+	# 画布下边缘即脚底；不会影响父节点交互和拾取坐标。
+	sprite.offset.y = -sprite.texture.get_height() * 0.5
+	add_child(sprite)
+	name_label = Label.new()
+	name_label.theme = get_tree().root.theme
+	name_label.add_theme_font_size_override("font_size", 16)
+	name_label.add_theme_color_override("font_color", _glow.lightened(0.3))
+	name_label.add_theme_color_override("font_outline_color", Color(0.01, 0.02, 0.04))
+	name_label.add_theme_constant_override("outline_size", 5)
+	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	name_label.position = Vector2(-120, -96)
+	name_label.size = Vector2(240, 26)
+	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	name_label.modulate.a = 0.0
+	add_child(name_label)
+	_refresh_visual()
+
+func _refresh_visual() -> void:
+	if not is_instance_valid(sprite):
 		return
-	draw_circle(Vector2.ZERO, 28, Color(c, 0.12))
-	draw_arc(Vector2.ZERO, 28, 0, TAU, 32, c, 2)
-	match kind:
-		"chest":
-			draw_rect(Rect2(-19, -30, 38, 26), c, false, 3)
-			draw_line(Vector2(-19, -18), Vector2(19, -18), c, 2)
-		"altar":
-			draw_polyline(PackedVector2Array([Vector2(0, -44), Vector2(20, -14), Vector2(-20, -14), Vector2(0, -44)]), c, 3)
-		"shop":
-			draw_rect(Rect2(-20, -32, 40, 26), c, false, 3)
-			draw_line(Vector2(-25, -34), Vector2(25, -34), c, 5)
-		"spring":
-			draw_arc(Vector2(0, -25), 17, 0, PI, 24, c, 3)
-			draw_line(Vector2(0, -9), Vector2(0, -1), c, 3)
-	var text: String = NAMES[kind] + ("（已使用）" if used else "")
-	var f := ThemeDB.fallback_font
-	var width := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
-	draw_string(f, Vector2(-width * 0.5, -52), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, c)
+	_was_used = used
+	sprite.modulate = Color(0.36, 0.4, 0.45) if used else Color.WHITE
+	if kind == "chest":
+		sprite.texture = load("res://assets/props/chest_open.png" if used else "res://assets/props/chest.png")
+	name_label.text = NAMES[kind] + ("（已使用）" if used else "")
+
+func _process(dt: float) -> void:
+	if used != _was_used:
+		_refresh_visual()
+	if not is_instance_valid(game) or not is_instance_valid(game.player):
+		return
+	var near: bool = kind != "coin" and position.distance_to(game.player.position) <= 100.0 and game.line_of_sight(position, game.player.position)
+	name_label.modulate.a = move_toward(name_label.modulate.a, 1.0 if near else 0.0, dt * 4.0)
+	if kind == "coin" and not used:
+		_time += dt if Settings.quality != 2 else 0.0
+		sprite.position.y = -3.0 + sin(_time * 2.0) * 2.0
+		sprite.modulate = Color.WHITE * (0.88 + 0.12 * sin(_time * 1.7))
+		sprite.modulate.a = 1.0
+
+func _draw() -> void:
+	if used:
+		return
+	# 多层低透明椭圆营造柔光，静态绘制，不在每帧生成纹理。
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2(1.0, 0.35))
+	var radius := 12.0 if kind == "coin" else 30.0
+	for i in range(4, 0, -1):
+		draw_circle(Vector2.ZERO, radius * i / 4.0, Color(_glow, 0.035))
+	draw_arc(Vector2.ZERO, radius * 0.8, 0, TAU, 40, Color(_glow, 0.24), 1.0, true)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

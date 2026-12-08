@@ -52,4 +52,4 @@ func _physics_process(_dt: float) -> void:
 		check(inside == 0, "没有小怪卡在墙里（%d 只）" % inside)
 		check(worst <= 6, "8 秒内没有小怪原地来回抖动（最多翻转 %d 次）" % worst)
 		print("JITTER %s" % ("PASS" if fails.is_empty() else "FAIL"))
-		get_tree().quit(0 if fails.is_empty() else 1)
+		Sfx.quit_clean(0 if fails.is_empty() else 1)

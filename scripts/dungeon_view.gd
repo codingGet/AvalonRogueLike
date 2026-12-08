@@ -5,6 +5,7 @@ extends Node2D
 const TILE := 32
 const TEX_SPAN := 192.0   # 一张贴图覆盖 6x6 格
 
+var void_background: ColorRect
 var gen: DungeonGen
 var accent := GameData.GOOD
 var floor_tex: Texture2D
@@ -13,6 +14,18 @@ var pillar_tex: Texture2D
 var floor_set: Array[Texture2D] = []   # Codex 画的 16 块独立石板，每格挑一块，拼缝落在砖缝上
 
 func setup(g: DungeonGen, accent_color: Color) -> void:
+	void_background = ColorRect.new()
+	void_background.name = "VoidBackground"
+	void_background.position = Vector2(-4096, -4096)
+	void_background.size = Vector2(12288, 12288)
+	void_background.z_index = -100
+	void_background.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://shaders/void.gdshader")
+	void_background.material = mat
+	add_child(void_background)
+	Settings.quality_changed.connect(_update_void_quality)
+	_update_void_quality()
 	gen = g
 	accent = accent_color
 	floor_tex = _try_load("res://assets/tiles/floor.png")
@@ -77,13 +90,14 @@ func _draw() -> void:
 					draw_set_transform(r.get_center(), rot, Vector2.ONE)
 					draw_texture_rect(tex, Rect2(-TILE * 0.5, -TILE * 0.5, TILE, TILE), false)
 					draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-					draw_rect(r, Color(0.0, 0.0, 0.02, 0.85), false, 1.5)   # 砖缝
+					draw_rect(r, Color(0.0, 0.0, 0.02, 0.18), false, 0.5)   # 砖缝
 				elif floor_tex:
 					draw_texture_rect_region(floor_tex, r, _src(floor_tex, x, y))
 				else:
 					var shade := 0.06 + 0.012 * float((x * 7 + y * 13) % 3)
 					draw_rect(r, Color(shade, shade * 1.25, shade * 2.2))
-				draw_rect(r, Color(accent.r, accent.g, accent.b, 0.035), false, 1.0)
+				if (x * 7 + y * 13) % 11 == 0:
+					draw_line(r.position + Vector2(4, 0), r.position + Vector2(24, 0), Color(accent, 0.06), 0.5)
 	# 2) 墙顶 + 正面 + 描边
 	for y in H:
 		for x in W:
@@ -127,3 +141,7 @@ func _draw() -> void:
 				draw_rect(base.grow(-2), Color(0.05, 0.06, 0.11))
 				draw_rect(base.grow(-2), edge, false, 2.0)
 				draw_rect(base.grow(-12), Color(accent.r, accent.g, accent.b, 0.25), false, 1.0)
+
+## 低画质保留背景层次，只冻结星点与雾气动画。
+func _update_void_quality() -> void:
+	(void_background.material as ShaderMaterial).set_shader_parameter("animate", Settings.quality != 2)
