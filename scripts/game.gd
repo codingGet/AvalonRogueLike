@@ -223,6 +223,7 @@ func _build_lights(accent: Color) -> void:
 		var p := cell_center(c)
 		if lamp_tex:
 			var s := Sprite2D.new()
+			s.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 			s.texture = lamp_tex
 			var k := 58.0 / lamp_tex.get_height()
 			s.scale = Vector2(k, k)

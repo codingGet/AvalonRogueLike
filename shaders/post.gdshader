@@ -4,13 +4,14 @@ shader_type canvas_item;
 uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
 uniform vec3 tint = vec3(0.90, 1.0, 1.14);
 uniform float vignette = 1.35;
-uniform float aberration = 0.0014;
+uniform float aberration = 0.0012;
 
 void fragment() {
 	vec2 uv = SCREEN_UV;
 	vec2 q = uv - 0.5;
 	float edge = dot(q, q);
-	vec2 off = vec2(aberration * (0.4 + edge * 3.0), 0.0);
+	// 色差只在屏幕边缘出现：画面中央的小精灵不再带红蓝彩边（看起来像噪点）
+	vec2 off = vec2(aberration * smoothstep(0.06, 0.35, edge) * 2.5, 0.0);
 	vec3 c;
 	c.r = texture(screen_tex, uv + off).r;
 	c.g = texture(screen_tex, uv).g;
@@ -22,7 +23,8 @@ void fragment() {
 	c += c * smoothstep(0.55, 1.0, lum) * 0.25;
 
 	c *= clamp(1.0 - edge * vignette, 0.0, 1.0);
-	float scan = 0.965 + 0.035 * sin(uv.y * 1200.0);
+	// 扫描线按屏幕像素算，任何分辨率都不会出现摩尔纹
+	float scan = 0.975 + 0.025 * sin(FRAGCOORD.y * 2.0944);
 	c *= scan;
 	COLOR = vec4(c, 1.0);
 }

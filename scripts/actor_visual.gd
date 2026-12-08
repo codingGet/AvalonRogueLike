@@ -33,6 +33,8 @@ func setup(sprite_path: String, portrait_id: String, c: Color, h: float) -> void
 	color = c
 	height = h
 	body = Sprite2D.new()
+	# 256px 精灵缩到约 60px 显示：用 mipmap 采样，否则缩小时出现闪烁噪点
+	body.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	mat = ShaderMaterial.new()
 	var tex: Texture2D = null
 	if sprite_path != "" and ResourceLoader.exists(sprite_path):
