@@ -111,42 +111,107 @@ body {
 			<div id="status-notice"></div>
 		</div>
 
-		<script>
-{
-  // index.wasm 被拆成两半托管、index.pck 存成 base64 文本；引擎请求时还原成原文件
-  const parts = ['index.w1.wasm', 'index.w2.wasm'];
+		
+<!-- avalon-web-loader -->
+<style>
+#status { background: #030a16; }
+#status-splash { opacity: .16; }
+#status-progress { visibility: hidden; }
+#neon-loader { position: absolute; inset: 0; display: flex; flex-direction: column;
+  justify-content: center; align-items: center; color: #8cfaff; font: 18px system-ui;
+  background: #030a16ee; gap: 20px; }
+#neon-loader progress { width: min(76vw, 560px); height: 14px; accent-color: #22e6ef; }
+#neon-loader small { color: #8faaba; }
+</style>
+<script>
+(() => {
+  const files = {"index.wasm": [{"name": "index.w1.wasm", "size": 19757377}, {"name": "index.w2.wasm", "size": 19757377}], "index.pck": [{"name": "index.p1.bin", "size": 8388608}, {"name": "index.p2.bin", "size": 8388608}, {"name": "index.p3.bin", "size": 3315088}]};
+  const total = Object.values(files).flat().reduce((n, p) => n + p.size, 0);
+  const loaded = new Map();
+  const active = new Set();
+  const finished = new Set();
+  const status = document.getElementById('status');
+  const box = document.createElement('div');
+  box.id = 'neon-loader';
+  box.innerHTML = '<strong>正在连接卡美洛</strong><span></span><progress max="1" value="0"></progress><small>加载完成后即可进入地牢</small>';
+  status.appendChild(box);
+  const label = box.querySelector('span');
+  const bar = box.querySelector('progress');
+  let failed = false;
+  function paint() {
+    if (failed) return;
+    const bytes = [...loaded.values()].reduce((a, b) => a + b, 0);
+    const stage = active.has('index.pck') ? '下载游戏数据' :
+      active.has('index.wasm') || !finished.has('index.wasm') ? '下载引擎' : '启动中';
+    label.textContent = stage + ' · ' + (bytes / 1048576).toFixed(2) +
+      ' MB / ' + (total / 1048576).toFixed(2) + ' MB';
+    bar.value = bytes / total;
+  }
+  paint();
   const realFetch = window.fetch.bind(window);
-  window.fetch = function (u, o) {
-    const s = String((u && u.url) || u);
-    if (/(^|\/)index\.pck(\?|$)/.test(s)) {
-      return realFetch('index.pck.txt').then((r) => {
-        if (!r.ok) throw new Error('无法加载 index.pck.txt（' + r.status + '）');
-        return r.text();
-      }).then((t) => {
-        const bin = atob(t.trim());
-        const all = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) all[i] = bin.charCodeAt(i);
-        return new Response(all, {status: 200, headers: {
-          'Content-Type': 'application/octet-stream', 'Content-Length': String(all.byteLength)}});
-      });
+  const pending = new Map();
+  async function readPart(part) {
+    const response = await realFetch(part.name);
+    if (!response.ok) throw new Error('无法下载 ' + part.name + '（' + response.status + '）');
+    const chunks = [];
+    let size = 0;
+    if (response.body) {
+      const reader = response.body.getReader();
+      for (;;) {
+        const {done, value} = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        size += value.byteLength;
+        loaded.set(part.name, size);
+        paint();
+      }
+    } else {
+      const value = new Uint8Array(await response.arrayBuffer());
+      chunks.push(value);
+      size = value.byteLength;
+      loaded.set(part.name, size);
     }
-    if (!/(^|\/)index\.wasm(\?|$)/.test(s)) return realFetch(u, o);
-    return Promise.all(parts.map((p) => realFetch(p).then((r) => {
-      if (!r.ok) throw new Error('无法加载 ' + p + '（' + r.status + '）');
-      return r.arrayBuffer();
-    }))).then(([a, b]) => {
-      const all = new Uint8Array(a.byteLength + b.byteLength);
-      all.set(new Uint8Array(a), 0);
-      all.set(new Uint8Array(b), a.byteLength);
-      return new Response(all, {status: 200, headers: {
-        'Content-Type': 'application/wasm', 'Content-Length': String(all.byteLength)}});
-    });
+    if (size !== part.size) throw new Error('下载不完整，请刷新重试：' + part.name);
+    const data = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) { data.set(chunk, offset); offset += chunk.byteLength; }
+    return data;
+  }
+  async function join(name) {
+    active.add(name);
+    paint();
+    try {
+      const chunks = await Promise.all(files[name].map(readPart));
+      const all = new Uint8Array(chunks.reduce((n, p) => n + p.byteLength, 0));
+      let offset = 0;
+      for (const chunk of chunks) { all.set(chunk, offset); offset += chunk.byteLength; }
+      finished.add(name);
+      return all;
+    } catch (error) {
+      failed = true;
+      label.textContent = '加载失败：' + error.message;
+      box.querySelector('small').textContent = '请检查网络后刷新页面重试';
+      throw error;
+    } finally { active.delete(name); paint(); }
+  }
+  window.fetch = function(input, options) {
+    const name = new URL((input && input.url) || String(input), document.baseURI).pathname.split('/').pop();
+    if (!files[name]) return realFetch(input, options);
+    if (!pending.has(name)) pending.set(name, join(name));
+    return pending.get(name).then(data => new Response(data, {status: 200, headers: {
+      'Content-Type': name.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream',
+      'Content-Length': String(data.byteLength)
+    }}));
   };
-}
+  // 默认模板的错误也要露出；进入游戏时 status 本身会被隐藏。
+  new MutationObserver(() => {
+    if (document.getElementById('status-notice').style.display === 'block') box.style.display = 'none';
+  }).observe(document.getElementById('status-notice'), {attributes: true});
+})();
 </script>
 <script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":16088224,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":20092304,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
