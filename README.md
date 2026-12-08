@@ -140,13 +140,25 @@ python -I tools/gen_audio.py assets/audio
 & "<Godot_console.exe>" --headless --path . res://scenes/game.tscn -- --char=arthur --seed=42 --uitest
 # 触屏：注入真实触摸事件测摇杆、多指、手动/自动瞄准、按钮、暂停、结算（可加 --resolution 2340x1080 / 2048x1536）
 & "<Godot_console.exe>" --path . res://scenes/game.tscn -- --char=arthur --seed=42 --touchtest
-# 敌人攻击动作：6 种敌人蓄力时停在举武器的帧、前摇结束挥出、结束回站立图（加 --atkshot=目录 截图）
+# 敌人动作：6 种敌人攻击、受击恢复、死亡四帧/停留/淡出；两种 Boss 的冲锋、环弹、无敌变身（加 --atkshot=目录 截图）
 & "<Godot_console.exe>" --headless --path . res://scenes/game.tscn -- --char=arthur --seed=42 --enemyatktest
-# 近战攻击动作：挥砍时切到攻击帧、左右翻转、结束回到站立帧（每个角色跑一次；加 --atkshot=xx.png 在挥出那帧截图）
+# 玩家动作：近战攻击/翻转/恢复，四种远程角色施法与连发进度、玩家受击/死亡（近战每个角色跑一次；加 --atkshot=xx.png 截图）
 & "<Godot_console.exe>" --headless --path . res://scenes/game.tscn -- --char=arthur --seed=42 --atktest
 ```
 
 调试参数还有 `--touch`（直接进入触屏模式）和 `--open=pause|settings`（配合 `--shot` 截菜单图）。
+
+## 角色动作与 Boss 演出
+
+`ActorVisual` 统一加载 `walk / atk / die / charge / ring / rage` 四帧序列，缺任意一帧就回退原有表现；
+所有帧按站立图比例缩放，画布底边对齐脚底。受击用 `die` 第 0 帧后仰约 0.12 秒，不打断攻击或特殊招式。
+敌人死亡依次播放四帧约 0.45 秒，躺地停留 0.6 秒后淡出；死亡时立即停止 AI、移除碰撞并通知清怪计数。
+没有死亡素材的敌人仍闪白淡出。玩家有死亡素材时也会播放四帧并停在躺地帧。
+
+梅林、桂妮薇儿、奥伯伦和莫甘娜开火时播放聚气→举起→释放→收手，动作时长随武器冷却变化；
+连发不会重置尚未完成的施法动作。Boss 冲锋蓄力时停在 `charge` 第 0 帧，冲刺阶段播放第 1～3 帧；
+每轮环弹先播放 `ring`，张臂的第 3 帧放弹。半血后用 `rage` 变身约 1 秒，期间原地无敌、不攻击，
+配合狂暴提示、咆哮和震屏；二阶段描边变亮并持续脉动。玩家选择莫德雷德时，堕落兰斯洛特 Boss 使用同样的演出规则。
 
 ## 素材来源
 

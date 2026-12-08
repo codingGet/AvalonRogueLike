@@ -4,6 +4,7 @@ extends Node
 ## 带 --atkshot 时（需要窗口模式）在挥出那一帧截图。
 
 const MELEE := ["arthur", "gawain", "lancelot_good", "percival", "mordred", "lancelot_evil", "servant", "minion", "assassin"]
+const RANGED := ["merlin", "guinevere", "oberon", "morgana"]
 
 var _fails: Array[String] = []
 var shot := ""
@@ -25,6 +26,11 @@ func _ready() -> void:
 func _run() -> void:
 	await _wait(1.0)
 	var game := get_tree().current_scene
+	game.hud.auto_pause = false
+	if get_tree().paused:
+		game.hud.resume()
+	for e in get_tree().get_nodes_in_group("enemies"):
+		e.set_physics_process(false)
 	var p = game.player
 	p.invuln = 999.0
 	p.set_physics_process(false)   # 停掉鼠标/AI 每帧改写瞄准方向，只看动画本身
@@ -32,9 +38,9 @@ func _run() -> void:
 	var id: String = p.data.id
 	print("ATKTEST start ", id)
 	var melee := MELEE.has(id)
+	for ranged_id in RANGED:
+		await _check_ranged(game, ranged_id)
 	if not melee:
-		# 远程角色玩家开火时不播攻击帧（莫甘娜的施法帧只给敌人「莫甘娜的幻影」用）
-		print("  远程角色，攻击帧 %d 张，玩家开火不播放" % v.attack_frames.size())
 		_finish()
 		return
 	_check(v.attack_frames.size() == 4, "近战角色有 4 帧攻击动作（%d）" % v.attack_frames.size())
@@ -70,6 +76,51 @@ func _run() -> void:
 	await _wait(0.03)
 	_check(v.body.flip_h and v.attacking(), "朝左挥砍时攻击帧水平翻转")
 	_finish()
+
+## 在同一轮测试覆盖四种施法角色，以及高攻速连发时的进度保持。
+func _check_ranged(game: Node, id: String) -> void:
+	var p := Player.new()
+	p.setup(game, GameData.get_char(id))
+	game.level.add_child(p)
+	p.global_position = game.player.global_position
+	p.set_physics_process(false)
+	var v := p.visual
+	v.set_process(false)
+	_check(v.attack_frames.size() == 4, "%s 有四帧施法动作" % id)
+	p.aim_dir = Vector2.RIGHT
+	p._use(p.data.primary, true)
+	_check(v.attacking() and v.body.texture == v.attack_frames[0], "%s 开火播放聚气帧" % id)
+	_check(is_equal_approx(v._atk_dur, clampf(p.data.primary.cooldown * 0.9, 0.16, 0.3)), "%s 施法时长跟随冷却" % id)
+	v._animate(v._atk_dur * 0.5)
+	var progress := v._atk_t
+	var tex := v.body.texture
+	p._use(p.data.primary, true)
+	_check(is_equal_approx(v._atk_t, progress) and v.body.texture == tex and tex == v.attack_frames[2], "%s 连发不重置施法进度" % id)
+	v._animate(v._atk_dur)
+	v._animate(0.01)
+	_check(not v.attacking() and v.body.texture == v.idle_tex, "%s 施法结束恢复站立" % id)
+	p.aim_dir = Vector2.LEFT
+	p._use(p.data.primary, true)
+	_check(v.attacking() and v.body.flip_h and v.body.texture == v.attack_frames[0], "%s 下次施法正常重新开始并翻转" % id)
+	_check(is_equal_approx(v.body.offset.y, -v.body.texture.get_height() * 0.5), "%s 施法帧脚底对齐" % id)
+	if v.has_seq("die"):
+		v._animate(1.0)
+		v._animate(0.01)
+		p.take_damage(1, Vector2.ZERO, "测试")
+		_check(v.body.texture == v.sequences.die[0], "%s 玩家受伤显示后仰帧" % id)
+		v._animate(0.13)
+		_check(v.body.texture == v.idle_tex, "%s 玩家受伤后恢复" % id)
+		p.invuln = 0.0
+		# 测试替身不触发主玩家的结算信号。
+		p.take_damage(p.max_hp, Vector2.ZERO, "测试")
+		_check(p.dead and v.body.texture == v.sequences.die[0], "%s 玩家死亡从第 0 帧开始" % id)
+		for i in range(1, 4):
+			v._animate(0.12)
+			_check(v.body.texture == v.sequences.die[i], "%s 玩家死亡第 %d 帧" % [id, i])
+		v._animate(1.0)
+		_check(v.body.texture == v.sequences.die[3], "%s 玩家死亡停在躺地帧" % id)
+	p.queue_free()
+	await get_tree().process_frame
 
 func _finish() -> void:
 	print("ATKTEST end: %s fails=%s" % ["PASS" if _fails.is_empty() else "FAIL", str(_fails)])

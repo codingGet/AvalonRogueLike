@@ -32,6 +32,7 @@ var tele_dir := Vector2.ZERO
 var _dash_hit := false
 var _boss_phase := 0
 var _ring_left := 0
+var _ring_fired := false
 
 func setup(g: Node, k: Dictionary, floor_n: int, rng: RandomNumberGenerator) -> void:
 	game = g
@@ -65,13 +66,18 @@ func hit_center() -> Vector2:
 func _change(s: String) -> void:
 	state = s
 	state_t = 0.0
-	visual.pulse = 1.0 if s in ["windup", "charge_windup"] else 0.0
+	visual.pulse = 1.0 if s in ["windup", "charge_windup", "rage"] else (0.4 if _boss_phase == 1 else 0.0)
 	# 攻击动作：蓄力期间停在举起武器的那一帧，前摇结束时挥出
 	match s:
 		"windup":
 			visual.play_attack(0.34 if is_boss else 0.26, windup_time())
 		"charge_windup":
-			visual.play_attack(dash_time(), charge_time())
+			if is_boss and visual.has_seq("charge"):
+				visual.play_seq("charge", dash_time(), charge_time())
+			else:
+				visual.play_attack(dash_time(), charge_time())
+		"ring":
+			_start_ring_anim()
 
 func windup_time() -> float:
 	return 0.6 if is_boss else (0.32 if kind.ai == "ranged" else 0.38)
@@ -84,6 +90,16 @@ func dash_time() -> float:
 
 func _physics_process(dt: float) -> void:
 	if dead:
+		return
+	# 变身期间原地无敌，不受击退、分离转向或玩家死亡分支影响。
+	if state == "rage":
+		state_t += dt
+		velocity = Vector2.ZERO
+		knock_vel = Vector2.ZERO
+		visual.set_motion(Vector2.ZERO)
+		if state_t >= 1.0:
+			attack_cd = maxf(attack_cd, 0.35)
+			_change("chase")
 		return
 	var p = game.player
 	if not is_instance_valid(p) or p.dead:
@@ -118,6 +134,8 @@ func _physics_process(dt: float) -> void:
 						Sfx.play_at("warn", global_position, 0.05)
 				"boss":
 					_boss_think(p, d)
+					if state == "rage":
+						return
 		"windup":
 			if state_t >= windup_time():
 				_strike(p, d)
@@ -136,12 +154,22 @@ func _physics_process(dt: float) -> void:
 				attack_cd = kind.get("cooldown", 1.0) + (0.5 if is_boss else 1.2)
 				_change("recover")
 		"ring":
-			if state_t >= 0.45 and _ring_left > 0:
+			if state_t >= 0.45 and _ring_left > 0 and not _ring_fired:
+				# 专属序列第 3 帧从 0.429 秒开始，放弹落在张臂帧内。
+				if visual.has_seq("ring"):
+					visual._set_tex(visual.sequences.ring[3])
 				_fire_ring(14 if _boss_phase == 0 else 20, state_t * 3.0)
-				visual.play_attack(0.3)
+				if not visual.has_seq("ring"):
+					visual.play_attack(0.3)
 				_ring_left -= 1
+				_ring_fired = true
+				if not visual.has_seq("ring"):
+					state_t = 0.0
+					_ring_fired = false
+			if visual.has_seq("ring") and state_t >= 0.6 and _ring_left > 0:
 				state_t = 0.0
-			elif _ring_left <= 0 and state_t > 0.5:
+				_start_ring_anim()
+			elif _ring_left <= 0 and state_t > (0.6 if visual.has_seq("ring") else 0.5):
 				attack_cd = 1.0
 				_change("recover")
 		"recover":
@@ -243,9 +271,17 @@ func _boss_think(p: Node2D, d: float) -> void:
 	if _boss_phase == 0 and hp < max_hp * 0.5:
 		_boss_phase = 1
 		speed *= 1.25
-		game.hud.flash_message("莫德雷德进入狂暴！")
+		game.hud.flash_message("%s进入狂暴！" % kind.name)
 		Sfx.play_at("roar", global_position, 0.0, 2.0, 0.85)
 		Fx.feedback("large", get_parent(), global_position, color)
+		visual.mat.set_shader_parameter("outline_color", color.lightened(0.45))
+		if visual.has_seq("rage"):
+			_change("rage")
+			velocity = Vector2.ZERO
+			knock_vel = Vector2.ZERO
+			visual.set_motion(Vector2.ZERO)
+			visual.play_seq("rage", 1.0)
+			return
 	if attack_cd > 0.0:
 		return
 	var roll := randf()
@@ -261,6 +297,10 @@ func _boss_think(p: Node2D, d: float) -> void:
 	else:
 		attack_cd = 0.6
 
+func _start_ring_anim() -> void:
+	_ring_fired = false
+	visual.play_seq("ring", 0.55)
+
 func _fire_ring(n: int, offset: float) -> void:
 	for i in n:
 		var a := offset + TAU * i / n
@@ -269,7 +309,7 @@ func _fire_ring(n: int, offset: float) -> void:
 	Sfx.play_at("enemy_bolt", global_position, 0.05, 4.0, 0.6)
 
 func take_damage(amount: int, knock: Vector2, tier: String) -> void:
-	if dead:
+	if dead or state == "rage":
 		return
 	hp -= amount
 	Fx.vibrate(15, 0.45)
@@ -277,6 +317,7 @@ func take_damage(amount: int, knock: Vector2, tier: String) -> void:
 	last_seen = game.player.global_position
 	knock_vel += knock * (0.25 if is_boss else 1.0)
 	visual.hit_flash()
+	visual.play_hurt()
 	Fx.damage_number(get_parent(), global_position, amount, Color(1, 1, 1) if amount < 30 else Color(1.0, 0.85, 0.3), amount >= 30)
 	if tier != "":
 		Sfx.play_at("hit", global_position, 0.15, -3.0, 1.1)   # 飞弹命中（近战命中音由玩家攻击统一播放一次）
@@ -292,11 +333,17 @@ func _die() -> void:
 	dead = true
 	remove_from_group("enemies")
 	collision_layer = 0
+	collision_mask = 0
+	velocity = Vector2.ZERO
+	visual.set_motion(Vector2.ZERO)
 	Fx.feedback("large" if is_boss else "small", get_parent(), hit_center(), color)
 	Sfx.play_at("boss_die" if is_boss else "enemy_die", global_position, 0.0 if is_boss else 0.15, 3.0 if is_boss else 0.0)
 	Fx.burst(get_parent(), hit_center(), color, 30 if is_boss else 14, 300.0)
 	game.on_enemy_died(self)
 	var tw := create_tween()
+	if visual.has_seq("die"):
+		visual.play_death(0.45)
+		tw.tween_interval(1.05)   # 播完死亡后躺地停留 0.6 秒
 	tw.tween_property(self, "modulate:a", 0.0, 0.25)
 	tw.tween_callback(queue_free)
 

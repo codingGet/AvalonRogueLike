@@ -234,6 +234,10 @@ func _use(w: Dictionary, primary: bool) -> void:
 			_fx.append({"type": "thrust", "dir": aim_dir, "range": rng2, "width": w.width, "t": 0.0, "dur": 0.14})
 			knock_vel += aim_dir * 140.0
 		"bolt":
+			# 连发保留上一轮施法的进度，避免聚气帧反复重播。
+			if not visual.attacking():
+				visual.face(aim_dir)
+				visual.play_attack(clampf((cd_primary if primary else cd_secondary) * 0.9, 0.16, 0.3))
 			var n: int = w.count + extra_bolts
 			var spread := deg_to_rad(maxf(w.spread, 8.0 * (n - 1)))
 			for i in n:
@@ -296,6 +300,7 @@ func take_damage(amount: int, knock: Vector2, cause: String) -> void:
 	invuln = 0.55
 	knock_vel += knock * 0.8
 	visual.hit_flash()
+	visual.play_hurt()
 	Sfx.play("hurt", 0.08)
 	Fx.damage_number(get_parent(), global_position, amount, Color(1.0, 0.35, 0.35), true)
 	Fx.shake(0.55)
@@ -304,7 +309,11 @@ func take_damage(amount: int, knock: Vector2, cause: String) -> void:
 		hp = 0
 		dead = true
 		Fx.vibrate(80)
-		visual.modulate = Color(1, 1, 1, 0.35)
+		if visual.has_seq("die"):
+			visual.modulate = Color.WHITE
+			visual.play_death(0.45)
+		else:
+			visual.modulate = Color(1, 1, 1, 0.35)
 		Fx.burst(get_parent(), global_position, color, 40, 360.0)
 		died.emit(cause)
 

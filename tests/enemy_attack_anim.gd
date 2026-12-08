@@ -80,7 +80,100 @@ func _run() -> void:
 		await _wait(0.1)
 		_check(not v.attacking() and not v.attack_frames.has(v.body.texture), "%s 动作结束回到站立图" % id)
 		e.set_physics_process(false)
-		e.queue_free()
+		if e.is_boss:
+			_check_boss(e, p)
+		await _check_hurt_death(e, id)
 		await get_tree().process_frame
+	# 玩家选择莫德雷德时，复测替换 Boss 的全部专属招式和死亡素材。
+	var selected: String = GameData.selected_id
+	GameData.selected_id = "mordred"
+	game._spawn("boss", p.global_position + Vector2(120, 0), 1, rng)
+	GameData.selected_id = selected
+	var alternate: Enemy = game.boss
+	alternate.set_physics_process(false)
+	_check(alternate.kind.portrait == "lancelot_evil", "替换 Boss 使用堕落兰斯洛特")
+	_check_boss(alternate, p)
+	await _check_hurt_death(alternate, "替换 Boss")
 	print("ENEMYATK end: %s fails=%s" % ["PASS" if _fails.is_empty() else "FAIL", str(_fails)])
 	Sfx.quit_clean(0 if _fails.is_empty() else 1)
+
+## 固定步进验证招式与状态机的时间关系，不依赖无窗口模式的渲染帧率。
+func _check_boss(e: Enemy, p: Player) -> void:
+	var v := e.visual
+	v.set_process(false)
+	_check(v.has_seq("charge") and v.has_seq("ring") and v.has_seq("rage"), "%s 专属序列完整" % e.kind.name)
+	e._change("charge_windup")
+	v._animate(e.charge_time() * 0.5)
+	_check(v.body.texture == v.sequences.charge[0], "Boss 冲锋蓄力停在 charge 第 0 帧")
+	v._animate(e.charge_time() * 0.5 + 0.01)
+	e._physics_process(e.charge_time() + 0.01)
+	_check(e.state == "dash" and v.body.texture == v.sequences.charge[1], "Boss 冲刺从 charge 第 1 帧开始")
+	v._animate(e.dash_time() * 0.4)
+	_check(v.body.texture == v.sequences.charge[2], "Boss 冲锋突刺显示 charge 第 2 帧")
+	v._animate(e.dash_time() * 0.4)
+	_check(v.body.texture == v.sequences.charge[3], "Boss 急停显示 charge 第 3 帧")
+	e._ring_left = 2
+	e._change("ring")
+	for round_i in 2:
+		_check(v.body.texture == v.sequences.ring[0], "第 %d 轮环弹先举枪" % (round_i + 1))
+		v._animate(0.25)
+		_check(v.sequences.ring.has(v.body.texture), "环弹播放 ring 序列")
+		var before: int = get_tree().get_nodes_in_group("enemy_bolts").size()
+		e._physics_process(0.45)
+		_check(v.body.texture == v.sequences.ring[3] and get_tree().get_nodes_in_group("enemy_bolts").size() == before + 14, "环弹第 3 帧对齐放弹")
+		e._physics_process(0.16)
+	e.hp = int(e.max_hp * 0.5) - 1
+	e.attack_cd = 0.0
+	e._change("chase")
+	e._boss_think(p, 100.0)
+	var pos := e.global_position
+	var hp_before := e.hp
+	var player_hp := p.hp
+	var bolts_before: int = get_tree().get_nodes_in_group("enemy_bolts").size()
+	_check(e.state == "rage" and v.body.texture == v.sequences.rage[0], "半血触发 rage 变身")
+	for i in 4:
+		e.take_damage(9999, Vector2(500, 0), "")
+		e._physics_process(0.24)
+		v._animate(0.1 if i == 0 else 0.25)
+		_check(v.body.texture == v.sequences.rage[i], "变身依次显示 rage 第 %d 帧" % i)
+	_check(e.hp == hp_before and e.global_position == pos and p.hp == player_hp and get_tree().get_nodes_in_group("enemy_bolts").size() == bolts_before, "变身期间无敌、原地停留且不攻击")
+	_check(e.state == "rage", "变身持续约 1 秒")
+	e._physics_process(0.05)
+	v._animate(0.1)
+	_check(e.state == "chase" and e._boss_phase == 1, "变身结束进入二阶段")
+	var outline: Color = v.mat.get_shader_parameter("outline_color")
+	_check(outline.g > e.color.g and v.pulse > 0.0, "二阶段描边更亮并持续脉动")
+	e.take_damage(1, Vector2.ZERO, "")
+	_check(e.hp == hp_before - 1, "变身结束恢复受伤")
+	v._animate(0.2)
+	Fx.reset_time()   # 固定步进已完成变身，清除反馈留下的真实时间顿帧
+	v.set_process(true)
+
+func _check_hurt_death(e: Enemy, id: String) -> void:
+	var v := e.visual
+	_check(v.has_seq("die"), "%s 有完整死亡序列" % id)
+	if not v.has_seq("die"):
+		return
+	v.set_motion(Vector2.ZERO)
+	e.take_damage(1, Vector2.ZERO, "")
+	_check(v.body.texture == v.sequences.die[0], "%s 受击显示 die 第 0 帧" % id)
+	await _wait(0.18)
+	_check(not v.sequences.die.has(v.body.texture), "%s 受击后恢复原动画" % id)
+	v.play_attack(0.3, 0.2)
+	e.take_damage(1, Vector2.ZERO, "")
+	_check(v.body.texture == v.attack_frames[0], "%s 受击不打断攻击前摇" % id)
+	var alive_before: int = e.game.enemies_alive
+	e.take_damage(e.max_hp, Vector2.ZERO, "")
+	_check(e.dead and not e.is_in_group("enemies") and e.collision_layer == 0 and e.collision_mask == 0 and e.game.enemies_alive == alive_before - 1, "%s 死亡立即移除碰撞和清怪计数" % id)
+	var order: Array[int] = [0]
+	var deadline := Time.get_ticks_msec() + 1500
+	while v.body.texture != v.sequences.die[3] and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+		var frame: int = v.sequences.die.find(v.body.texture)
+		if frame != order.back():
+			order.append(frame)
+	_check(order == [0, 1, 2, 3], "%s 死亡依次显示四帧 %s" % [id, str(order)])
+	await _wait(0.6)
+	_check(is_instance_valid(e) and v.body.texture == v.sequences.die[3] and is_equal_approx(e.modulate.a, 1.0), "%s 躺地停留约 0.6 秒" % id)
+	await _wait(0.4)
+	_check(not is_instance_valid(e), "%s 停留后淡出并移除" % id)
