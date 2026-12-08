@@ -46,6 +46,8 @@ func _ready() -> void:
 		var a: Array = Progress.ACHIEVEMENTS[id]
 		_text(characters, "%s %s（%d 碎片）\n%s" % ["已达成" if Progress.archive.achievements.has(id) else "未达成", a[0], a[2], a[1]])
 
+	TouchUi.prepare(self)
+
 func _column(parent: Control, title: String) -> VBoxContainer:
 	var column := VBoxContainer.new()
 	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL

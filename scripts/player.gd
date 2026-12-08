@@ -149,14 +149,16 @@ func _physics_process(dt: float) -> void:
 		f.t += dt
 	_fx = _fx.filter(func(f): return f.t < f.dur)
 
-	var move := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	var move := Input.get_vector("move_left", "move_right", "move_up", "move_down", 0.0 if GameData.touch_mode else -1.0)
 	passive_tick(dt, move.length() > 0.1 or _dash_t > 0.0 or knock_vel.length() > 5.0)
 	# 瞄准：锁定目标优先，否则跟随鼠标
 	if lock_on and (not is_instance_valid(lock_target) or lock_target.dead):
 		lock_target = _find_target()
 		if lock_target == null:
 			lock_on = false
-	if lock_on and lock_target:
+	if GameData.touch_mode and game.hud.touch.aim != Vector2.ZERO:
+		_touch_aim(move)
+	elif lock_on and lock_target:
 		aim_dir = (lock_target.hit_center() - hit_center()).normalized()
 	elif GameData.touch_mode:
 		_touch_aim(move)
@@ -275,6 +277,7 @@ func deal_hit(enemy: Enemy, amount: int, knock: Vector2, tier: String, heavy := 
 
 
 ## 触屏「自动攻击」：开着时，最近的可见敌人进入主武器射程就自动出招（近战看挥砍距离，远程 520）
+var touch_target: Node2D = null
 var _auto_target: Node2D = null
 var _auto_scan := 0.0
 
@@ -292,6 +295,7 @@ func _auto_fire() -> bool:
 
 ## 触屏瞄准：按钮上拖动 = 手动方向；按住不拖 = 自动瞄准最近的可见敌人；都没有就朝移动方向
 func _touch_aim(move: Vector2) -> void:
+	touch_target = null
 	var tc = game.hud.touch
 	if tc and tc.aim != Vector2.ZERO:
 		aim_dir = tc.aim
@@ -299,6 +303,7 @@ func _touch_aim(move: Vector2) -> void:
 	if Input.is_action_pressed("attack") or Input.is_action_pressed("skill") or _auto_fire():
 		var t := _find_target()
 		if t:
+			touch_target = t
 			aim_dir = (t.hit_center() - hit_center()).normalized()
 			return
 	if move.length() > 0.2:
@@ -482,10 +487,33 @@ func take_damage(amount: int, knock: Vector2, cause: String) -> void:
 func _process(_dt: float) -> void:
 	queue_redraw()
 
+## 世界里的辅助标记只在有效战斗输入时显示，和实际瞄准目标共用引用。
+func touch_feedback_target() -> Node2D:
+	if not GameData.touch_mode or not game.hud.touch.active() or game.hud.touch.aim != Vector2.ZERO:
+		return null
+	var target: Node2D = lock_target if lock_on else touch_target
+	return target if is_instance_valid(target) and not target.dead else null
+
+func touch_aim_line() -> PackedVector2Array:
+	var tc = game.hud.touch
+	if not GameData.touch_mode or not tc.active() or tc.aim == Vector2.ZERO:
+		return PackedVector2Array()
+	var w: Dictionary = data.secondary if tc.aiming_skill else data.primary
+	var reach: float = w.get("speed", 0.0) * 2.2 + 18.0 if w.type == "bolt" else w.get("range", w.get("radius", 80.0)) * range_mult
+	if w.type == "thrust" and data.id == "percival":
+		reach *= 1.35
+	return PackedVector2Array([hit_center(), hit_center() + tc.aim * reach])
+
 func _draw() -> void:
 	if dead:
 		return
 	var o := Vector2(0, -22)
+	var target := touch_feedback_target()
+	if target:
+		draw_arc(to_local(target.global_position), target.radius + 6.0, 0, TAU, 32, Color(0.4, 1.0, 0.9, 0.9), 2.5)
+	var line := touch_aim_line()
+	if not line.is_empty():
+		draw_line(to_local(line[0]), to_local(line[1]), Color(0.5, 1.0, 1.0, 0.75), 2.5, true)
 	# 光球与火焰用世界坐标转换，移动后轨迹仍留在地面。
 	for flame in flames:
 		draw_line(to_local(flame.from), to_local(flame.to), Color(1.0, 0.28, 0.05, flame.life / 1.5 * 0.5), 34.0)

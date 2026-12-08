@@ -21,7 +21,7 @@ var _today := 0
 const KEY_HINT := "WASD 移动 · 鼠标左键 主武器 · 右键 技能 · 空格 冲刺 · Q 自动锁敌
 F1 AI开关 · F2 手感开关 · F3 光影开关 · F5 显示 A* 寻路线 · F6 静音 · 游戏中 Esc 暂停"
 const TOUCH_HINT := "左半屏拖动 移动 · 右下大键 攻击（按住拖动可手动瞄准）
-技能 / 冲刺 / 锁定 按键在右下 · 右上角 Ⅱ 暂停"
+技能 / 冲刺 / 锁定 按键在右下 · 右上角 Ⅱ 连点两次暂停"
 
 var _bg: Texture2D
 
@@ -111,7 +111,13 @@ func _build() -> void:
 
 	var root := VBoxContainer.new()
 	root.add_theme_constant_override("separation", 14)
-	margin.add_child(root)
+	var scroll := ScrollContainer.new()
+	scroll.name = "MenuScroll"
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	margin.add_child(scroll)
+	root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	root.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.add_child(root)
 
 	var header := HBoxContainer.new()
 	root.add_child(header)
@@ -241,6 +247,7 @@ func _build() -> void:
 	_daily_hint = _label("", 15)
 	_daily_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	left.add_child(_daily_hint)
+	TouchUi.prepare(self)
 
 func _make_card(c: Dictionary) -> Button:
 	var col: Color = GameData.GOOD if c.faction == "good" else GameData.EVIL
@@ -271,7 +278,8 @@ func _make_card(c: Dictionary) -> Button:
 	b.mouse_entered.connect(func():
 		if GameData.selected_id != c.id:
 			Sfx.play("tick", 0.05)
-		_select(c.id))
+		if not GameData.touch_mode:
+			_select(c.id))
 	_cards[c.id] = b
 	return b
 

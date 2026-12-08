@@ -90,7 +90,7 @@ func _ready() -> void:
 	touch_options.name = "TouchOptions"
 	touch_options.visible = GameData.touch_mode
 	v.add_child(touch_options)
-	GameData.touch_mode_changed.connect(func(on: bool): touch_options.visible = on)
+	GameData.touch_mode_changed.connect(_touch_mode_changed)
 	for option in [["vibration", "震动"], ["left_handed", "左手模式"]]:
 		var check := CheckBox.new()
 		check.name = option[0]
@@ -101,6 +101,8 @@ func _ready() -> void:
 		touch_options.add_child(check)
 	_slider_row(touch_options, "button_size", "按钮大小", Settings.button_size, 0.8, 1.4)
 	_slider_row(touch_options, "button_opacity", "按钮透明度", Settings.button_opacity, 0.3, 1.0)
+
+	_slider_row(touch_options, "joy_deadzone", "摇杆死区", Settings.joy_deadzone, 0.05, 0.35)
 
 	if show_seed:
 		var h := HBoxContainer.new()
@@ -130,6 +132,7 @@ func _ready() -> void:
 	back.add_theme_font_size_override("font_size", 20)
 	back.pressed.connect(close)
 	v.add_child(back)
+	TouchUi.prepare(self)
 
 func _slider_row(parent: Control, key: String, label: String, value: float, minimum := 0.0, maximum := 1.0) -> void:
 	var h := HBoxContainer.new()
@@ -144,7 +147,7 @@ func _slider_row(parent: Control, key: String, label: String, value: float, mini
 	s.name = "Slider_" + key
 	s.min_value = minimum
 	s.max_value = maximum
-	s.step = 0.05
+	s.step = 0.01 if key == "joy_deadzone" else 0.05
 	s.value = value
 	s.custom_minimum_size = Vector2(260, 24)
 	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -162,6 +165,7 @@ func _slider_row(parent: Control, key: String, label: String, value: float, mini
 ## 改一项设置并立即生效（测试也走这里）
 func set_value(key: String, x: float) -> void:
 	match key:
+		"joy_deadzone": Settings.joy_deadzone = clampf(x, 0.05, 0.35)
 		"button_size": Settings.button_size = clampf(x, 0.8, 1.4)
 		"button_opacity": Settings.button_opacity = clampf(x, 0.3, 1.0)
 		"master": Settings.master = x
@@ -218,6 +222,7 @@ func _save_dialog(importing: bool) -> void:
 	contents.add_child(message)
 	var action := Button.new()
 	action.name = "SaveAction"
+	action.custom_minimum_size.y = 48
 	action.text = "校验并导入（覆盖当前设置和局外进度）" if importing else "复制存档码"
 	contents.add_child(action)
 	if importing:
@@ -239,7 +244,9 @@ func _save_dialog(importing: bool) -> void:
 				message.text = "存档码已复制")
 	dialog.confirmed.connect(dialog.queue_free)
 	dialog.canceled.connect(dialog.queue_free)
+	TouchUi.prepare(dialog)
 	dialog.popup_centered()
+	TouchUi.prepare(dialog.get_ok_button())
 
 func _refresh_values() -> void:
 	for key in _rows:
@@ -250,3 +257,6 @@ func _refresh_values() -> void:
 	(find_child("ReduceFlash", true, false) as CheckBox).set_pressed_no_signal(Settings.reduce_flash)
 	for key in ["vibration", "left_handed"]:
 		(find_child(key, true, false) as CheckBox).set_pressed_no_signal(Settings.get(key))
+
+func _touch_mode_changed(on: bool) -> void:
+	(find_child("TouchOptions", true, false) as Control).visible = on

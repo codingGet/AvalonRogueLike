@@ -2,6 +2,7 @@ extends Node
 ## 触屏流程测试（注入真实的 InputEventScreenTouch / ScreenDrag）：
 ##   godot --path . res://scenes/game.tscn -- --char=arthur --seed=42 --touchtest
 ## 可加 --resolution 2340x1080（手机）或 2048x1536（平板）检查不同比例下的布局。
+## 若系统自动缩小窗口，在 -- 后同时加 --touch-resolution=2048x1536，强制校验实际尺寸。
 
 var _fails: Array[String] = []
 
@@ -35,17 +36,28 @@ func _ready() -> void:
 
 func _run() -> void:
 	await _wait(1.2)
+	# 启动器会把超出显示器高度的窗口缩小；测试显式恢复请求尺寸。
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--touch-resolution="):
+			var parts := arg.trim_prefix("--touch-resolution=").split("x")
+			if parts.size() == 2:
+				var requested := Vector2i(int(parts[0]), int(parts[1]))
+				get_window().min_size = requested
+				get_window().size = requested
+				await _wait(0.1)
+				_check(DisplayServer.window_get_size() == requested, "窗口保持请求的精确触屏测试分辨率")
 	var game := get_tree().current_scene
 	var hud = game.hud
 	var tc: TouchControls = hud.touch
 	var p = game.player
 	var saved_touch := {}
-	for key in ["vibration", "button_size", "button_opacity", "left_handed", "auto_attack"]:
+	for key in ["vibration", "button_size", "button_opacity", "left_handed", "auto_attack", "joy_deadzone"]:
 		saved_touch[key] = Settings.get(key)
 	Settings.button_size = 1.0
 	Settings.button_opacity = 1.0
 	Settings.left_handed = false
 	Settings.auto_attack = false
+	Settings.joy_deadzone = 0.18
 	p.invuln = 999.0
 	hud.auto_pause = false   # 窗口模式跑测试时窗口可能没焦点，别让游戏自动暂停
 	if get_tree().paused:
@@ -58,6 +70,8 @@ func _run() -> void:
 	_touch(0, Vector2(220, vs.y - 200), true)
 	await _wait(0.05)
 	_check(GameData.touch_mode and tc.visible, "第一次触摸切换到触屏模式，按钮出现")
+	# 注入触屏阶段锁定设备模式，避免系统调整窗口产生的桌面鼠标移动打断测试。
+	GameData.set_process_input(false)
 	var has_mouse := false
 	for ev in InputMap.action_get_events("attack"):
 		has_mouse = has_mouse or ev is InputEventMouseButton
@@ -92,6 +106,8 @@ func _run() -> void:
 	_drag(1, atk + Vector2(-60, -60))
 	await _wait(0.1)
 	_check(tc.aim.dot(Vector2(-1, -1).normalized()) > 0.95 and p.aim_dir.dot(Vector2(-1, -1).normalized()) > 0.95, "攻击键上拖动手动瞄准 aim=%s" % str(p.aim_dir))
+	var world_line: PackedVector2Array = p.touch_aim_line()
+	_check(world_line.size() == 2 and world_line[0].is_equal_approx(p.hit_center()) and (world_line[1] - world_line[0]).normalized().dot(tc.aim) > 0.99, "手动瞄准线从角色身上出发且方向正确")
 	_touch(1, atk + Vector2(-60, -60), false)
 	_touch(0, Vector2(520, vs.y - 200), false)
 	await _wait(0.05)
@@ -111,12 +127,13 @@ func _run() -> void:
 			_touch(1, atk, true)
 			await _wait(0.12)
 			_check(p.aim_dir.y > 0.8, "按住不拖时自动瞄准最近的敌人 aim=%s" % str(p.aim_dir))
+			_check(p.touch_feedback_target() == target, "自动瞄准圈对应实际目标敌人脚下")
 			_touch(1, atk, false)
 			target.set_physics_process(true)
 	# 5. 冲刺 / 锁定
 	p.cd_dash = 0.0
 	_touch(2, tc._buttons["dash"].pos + Vector2(30, 20), true)   # 偏离圆心也能按到
-	await _wait(0.25)   # 覆盖攻击取消缓冲及命中顿帧
+	await _wait(0.4)   # 覆盖攻击取消缓冲及命中顿帧
 	_touch(2, tc._buttons["dash"].pos, false)
 	_check(p.cd_dash > 0.0, "冲刺键（含扩大判定范围）")
 
@@ -131,7 +148,7 @@ func _run() -> void:
 	_touch(1, atk, true)
 	await _wait(0.1)
 	_touch(2, dash_pos, true)
-	await _wait(0.25)   # 前半段缓冲结束后仍保留摇杆和攻击输入
+	await _wait(0.4)   # 前半段缓冲结束后仍保留摇杆和攻击输入
 	_touch(2, dash_pos, false)
 	_check(Input.get_vector("move_left", "move_right", "move_up", "move_down").x > 0.7 and Input.is_action_pressed("attack") and p.cd_dash > 0.0 and p.cd_primary > 0.0,
 		"三指：摇杆移动 + 按住攻击 + 点冲刺同时生效")
@@ -140,7 +157,7 @@ func _run() -> void:
 	p.cd_dash = 0.0
 	_drag(1, (atk + dash_pos) * 0.5)
 	_drag(1, dash_pos)
-	await _wait(0.25)   # 近战前半段最多缓冲 0.15 秒，到可取消帧才冲刺
+	await _wait(0.4)   # 近战前半段最多缓冲 0.15 秒，到可取消帧才冲刺
 	_check(p.cd_dash > 0.0 and Input.is_action_pressed("attack"), "按住攻击滑到冲刺键：缓冲后冲刺且保持攻击输入")
 	await _wait(0.6)
 	var cd_before: float = p.cd_dash
@@ -185,6 +202,19 @@ func _run() -> void:
 			break
 	_check(target != null, "场上还有敌人可用来测自动攻击")
 	if target:
+		# 固定战斗夹具，避免前面的冲刺把玩家留在墙边、或其他敌人抢走最近目标。
+		tc.release_all()
+		p._dash_t = 0.0
+		p.knock_vel = Vector2.ZERO
+		p.lock_on = false
+		p.global_position = game.cell_center(game.gen.rooms[game.gen.start_room].get_center())
+		game.cam.snap_to(p.global_position)
+		var others := []
+		for enemy in get_tree().get_nodes_in_group("enemies"):
+			if enemy != target:
+				others.append([enemy, enemy.global_position, enemy.is_physics_processing()])
+				enemy.set_physics_process(false)
+				enemy.global_position = p.global_position + Vector2(2000, 2000)
 		var off := Vector2(0, 70)
 		for o in [Vector2(0, 70), Vector2(70, 0), Vector2(-70, 0), Vector2(0, -70)]:
 			if not game.is_solid_world(p.global_position + o) and game.line_of_sight(p.hit_center(), p.hit_center() + o):
@@ -199,8 +229,13 @@ func _run() -> void:
 		p._auto_scan = 0.0
 		await _wait(0.12)
 		_check(p.cd_primary > 0.0 and not Input.is_action_pressed("attack") and p.aim_dir.dot(off.normalized()) > 0.8, "自动攻击：没按攻击键也朝射程内的敌人出招")
+		_check(p.touch_feedback_target() == target, "自动攻击时目标瞄准圈跟随被攻击敌人")
 		target.hp = target_hp
 		target.set_physics_process(true)
+		for saved in others:
+			if is_instance_valid(saved[0]):
+				saved[0].global_position = saved[1]
+				saved[0].set_physics_process(saved[2])
 	Settings.auto_attack = old_auto
 	Settings.save()
 
@@ -281,11 +316,23 @@ func _run() -> void:
 	Fx.vibrate(15)
 	_check(Fx.vibration_requests == requests + 1, "命中震动在六十毫秒内限流")
 
+	await _feedback_checks(game, tc, p)
+	await _menu_checks(game)
+
 	# 6. 暂停键 → 暂停菜单；菜单打开时按钮隐藏，触摸不驱动角色
 	_touch(3, tc._buttons["pause"].pos, true)
 	_touch(3, tc._buttons["pause"].pos, false)
 	await _wait(0.1)
-	_check(hud.is_paused_menu() and get_tree().paused, "右上角暂停键打开暂停菜单")
+	_check(not hud.is_paused_menu(), "暂停键第一次点击不暂停")
+	await _wait(1.55)
+	_touch(3, tc._buttons["pause"].pos, true)
+	_touch(3, tc._buttons["pause"].pos, false)
+	await _wait(0.03)
+	_check(not hud.is_paused_menu(), "超过一秒半后点击重新计数，不会误暂停")
+	_touch(3, tc._buttons["pause"].pos, true)
+	_touch(3, tc._buttons["pause"].pos, false)
+	await _wait(0.1)
+	_check(hud.is_paused_menu() and get_tree().paused, "一秒半内第二次点击打开暂停菜单")
 	_touch(0, Vector2(220, vs.y - 200), true)
 	await _wait(0.05)
 	_check(tc._joy_finger == -1, "暂停时触摸不生成摇杆")
@@ -298,6 +345,7 @@ func _run() -> void:
 	await _wait(0.1)
 
 	# 7. 按键盘切回键鼠模式，鼠标绑定恢复
+	GameData.set_process_input(true)
 	var k := InputEventKey.new()
 	k.keycode = KEY_W
 	k.physical_keycode = KEY_W
@@ -330,3 +378,161 @@ func _run() -> void:
 	Settings.save()
 	print("TOUCHTEST end: %s fails=%s" % ["PASS" if _fails.is_empty() else "FAIL", str(_fails)])
 	Sfx.quit_clean(0 if _fails.is_empty() else 1)
+
+## 新增触屏反馈与保护，使用真实输入并在每个目标窗口尺寸运行。
+func _feedback_checks(game: Node, tc: TouchControls, p: Node) -> void:
+	tc.release_all()
+	p.set_physics_process(false)
+	p.lock_on = false
+	var base := Vector2(240, 400)
+	_touch(0, base, true)
+	Settings.joy_deadzone = 0.35
+	_drag(0, base + Vector2(25, 0))
+	await _wait(0.03)
+	_check(tc._move == Vector2.ZERO, "提高摇杆死区后忽略小幅拖动")
+	Settings.joy_deadzone = 0.05
+	_drag(0, base + Vector2(25, 0))
+	await _wait(0.03)
+	_check(tc._move.x > 0.2, "降低死区后相同拖动生效")
+	_touch(0, base, false)
+	Settings.joy_deadzone = 0.18
+	p.cd_secondary = 1.2
+	p.cd_dash = 0.8
+	await _wait(0.05)
+	_check(tc.cooldown_text("skill") == "1.2" and tc.cooldown_text("dash") == "0.8", "技能与冲刺按钮显示一位小数冷却数字")
+	p.cd_secondary = 0.0
+	p.cd_dash = 0.0
+	await _wait(0.03)
+	_check(tc._ready_flash.get("skill", 0.0) > 0.0 and tc._ready_flash.get("dash", 0.0) > 0.0, "技能与冲刺冷却完成时短暂亮起")
+	tc._layout()
+	var skill: Vector2 = tc._buttons.skill.pos
+	_touch(1, skill, true)
+	_drag(1, skill + Vector2(-70, 30))
+	await _wait(0.03)
+	var line: PackedVector2Array = p.touch_aim_line()
+	_check(line.size() == 2 and is_equal_approx(line[0].distance_to(line[1]), p.data.secondary.speed * 2.2 + 18.0) and (line[1] - line[0]).normalized().dot(tc.aim) > 0.99, "技能世界瞄准线方向与弹道射程正确")
+	_touch(1, skill, false)
+	var safe := Rect2(Vector2(60, 28), tc.size - Vector2(110, 60))
+	TouchUi.safe_override = safe
+	await _wait(0.03)
+	_check(game.hud._portrait_frame.position == safe.position + Vector2(16, 16), "HUD 头像跟随安全区偏移")
+	for left in [false, true]:
+		Settings.left_handed = left
+		Settings.button_size = 1.4
+		tc._layout()
+		var inside := true
+		for b in tc._buttons.values():
+			inside = inside and safe.encloses(Rect2(b.pos - Vector2.ONE * b.r, Vector2.ONE * b.r * 2))
+		_check(inside, "安全区偏移后所有按钮仍在屏内，左手模式：%s" % left)
+	TouchUi.safe_override = Rect2()
+	Settings.left_handed = false
+	Settings.button_size = 1.0
+	tc._layout()
+	_check(game.hud._info.get_theme_font_size("font_size") == int(round(16 * TouchUi.font_scale(get_viewport()))), "小屏触屏 HUD 字号随视口放大")
+	var picked := [false]
+	game.hud.show_choices([game.UPGRADES[0], game.UPGRADES[1], game.UPGRADES[2]], func(_o): picked[0] = true)
+	var button: Button = game.hud._choice.get_child(0).get_child(0).get_child(1).get_child(0)
+	_check(button.get_theme_font_size("font_size") == int(round(16 * TouchUi.font_scale(get_viewport()))), "小屏三选一卡片字号随视口放大")
+	button.emit_signal("pressed")
+	_check(not picked[0] and game.hud.choosing(), "三选一出现后 0.35 秒内忽略点击")
+	await _wait(0.38)
+	button.emit_signal("pressed")
+	_check(picked[0] and not game.hud.choosing(), "三选一保护结束后可正常选择")
+	p.set_physics_process(true)
+
+func _menu_checks(game: Node) -> void:
+	game.hud.open_pause()
+	game.hud.hide()
+	var emulated := Input.emulate_touch_from_mouse
+	Input.emulate_touch_from_mouse = true
+	var menu = load("res://scenes/main_menu.tscn").instantiate()
+	var menu_layer := CanvasLayer.new()
+	menu_layer.layer = 20
+	menu_layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	get_tree().root.add_child(menu_layer)
+	menu_layer.add_child(menu)
+	# 选人界面会恢复游戏运行，这里显式暂停战斗，菜单仍接收输入。
+	menu.process_mode = Node.PROCESS_MODE_ALWAYS
+	get_tree().paused = true
+	await _wait(0.1)
+	for id in menu._cards:
+		var card: Button = menu._cards[id]
+		var pt := card.get_global_rect().position + Vector2(12, 12)
+		_ui_drag(pt, Vector2.ZERO)
+		_ui_touch(pt, true)
+		await _wait(0.02)
+		_ui_touch(pt, false)
+		await _wait(0.02)
+		_check(GameData.selected_id == id, "点击头像卡片任意位置选择：%s" % id)
+	for kind in ["menu", "talents", "codex", "settings"]:
+		var panel: Node = menu
+		if kind == "talents":
+			menu.open_talents()
+			panel = menu._talents
+		elif kind == "codex":
+			menu.open_codex()
+			panel = menu._codex
+		elif kind == "settings":
+			menu.open_settings()
+			panel = menu._settings
+			panel.set_value("joy_deadzone", 0.27)
+			Settings.save()
+			Settings.joy_deadzone = 0.18
+			Settings.load_settings()
+			_check(is_equal_approx(Settings.joy_deadzone, 0.27), "触屏死区滑条实时生效并可保存读取")
+			Settings.joy_deadzone = 0.18
+		await _wait(0.1)
+		var scroll := panel.find_children("*", "ScrollContainer", true, false)[0] as ScrollContainer
+		# 限制测试窗口高度以验证溢出内容的实际手指滚动，覆盖平板无溢出的情况。
+		var original := scroll.custom_minimum_size
+		if kind == "menu":
+			menu.get_child(0).offset_bottom = -get_viewport().get_visible_rect().size.y + 240
+		elif kind == "codex":
+			panel.offset_bottom = -get_viewport().get_visible_rect().size.y + 240
+		scroll.custom_minimum_size.y = 140
+		scroll.size.y = 140
+		await _wait(0.05)
+		var pt := scroll.get_global_rect().position + Vector2(60, 100)
+		var before := scroll.scroll_vertical
+		_ui_touch(pt, true)
+		for step in 5:
+			_ui_drag(pt - Vector2(0, (step + 1) * 14), Vector2(0, -14))
+			await _wait(0.02)
+		_ui_touch(pt - Vector2(0, 70), false)
+		await _wait(0.05)
+		_check(scroll.scroll_vertical > before, "菜单可用手指拖动滚动：%s" % kind)
+		var large := true
+		for b in panel.find_children("*", "BaseButton", true, false):
+			if not b is ScrollBar:
+				large = large and b.size.y >= 48.0
+		_check(large, "菜单可点按钮高度至少 48：%s" % kind)
+		scroll.custom_minimum_size = original
+		if panel != menu:
+			panel.close() if panel.has_method("close") else panel.queue_free()
+			await _wait(0.05)
+	menu_layer.queue_free()
+	await _wait(0.05)
+	GameData.selected_id = "arthur"
+	Input.emulate_touch_from_mouse = emulated
+	game.hud.show()
+	game.hud.resume()
+
+## 桌面测试没有硬件触屏，注入触摸模拟鼠标事件验证原生 GUI 路径。
+func _ui_touch(pos: Vector2, down: bool) -> void:
+	var event := InputEventMouseButton.new()
+	event.device = InputEvent.DEVICE_ID_EMULATION
+	event.position = _screen(pos)
+	event.global_position = event.position
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.button_mask = MOUSE_BUTTON_MASK_LEFT if down else 0
+	event.pressed = down
+	Input.parse_input_event(event)
+
+func _ui_drag(pos: Vector2, relative: Vector2) -> void:
+	var event := InputEventMouseMotion.new()
+	event.device = InputEvent.DEVICE_ID_EMULATION
+	event.position = _screen(pos)
+	event.global_position = event.position
+	event.relative = get_viewport().get_screen_transform().basis_xform(relative)
+	event.button_mask = MOUSE_BUTTON_MASK_LEFT
+	Input.parse_input_event(event)

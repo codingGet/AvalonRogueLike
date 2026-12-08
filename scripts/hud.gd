@@ -13,6 +13,7 @@ var _msg_t := 0.0
 var _achievement: Label
 var _achievement_queue: Array[String] = []
 var _achievement_t := 0.0
+var _choice_opened_ms := 0
 var _choice: Control
 var _end: Control
 var _pause: Control      # 暂停菜单（Esc）
@@ -20,6 +21,7 @@ var _confirm: Control    # “确定放弃本局？”那一行
 var _settings: Control   # 从暂停菜单打开的设置面板
 var touch: TouchControls  # 手机 / 平板触屏操作层
 var _help: Label
+var _text_scale := 0.0
 var _fps: Label
 
 func setup(g: Node) -> void:
@@ -97,7 +99,8 @@ func _box(border: Color, bg: Color, w := 2) -> StyleBoxFlat:
 func _label(t: String, size_px: int, col: Color) -> Label:
 	var l := Label.new()
 	l.text = t
-	l.add_theme_font_size_override("font_size", size_px)
+	l.set_meta("base_font_size", size_px)
+	l.add_theme_font_size_override("font_size", int(round(size_px * TouchUi.font_scale(get_viewport()))))
 	l.add_theme_color_override("font_color", col)
 	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
 	l.add_theme_constant_override("outline_size", 4)
@@ -109,6 +112,16 @@ func flash_message(t: String, dur := 1.6) -> void:
 	_msg.modulate.a = 1.0
 
 func _process(dt: float) -> void:
+	var text_scale := TouchUi.font_scale(get_viewport())
+	if not is_equal_approx(_text_scale, text_scale):
+		_text_scale = text_scale
+		for label in [_info, _msg, _achievement, _fps]:
+			label.add_theme_font_size_override("font_size", int(round(label.get_meta("base_font_size") * text_scale)))
+	var safe := TouchUi.safe_rect(get_viewport())
+	_portrait_frame.position = safe.position + Vector2(16, 16)
+	_bars.position = safe.position + Vector2(110, 18)
+	_info.position = safe.position + Vector2(16, 108)
+	_fps.position = safe.position + Vector2(16, 180)
 	_fps.visible = Settings.show_fps
 	_fps.text = "帧率：%d" % Engine.get_frames_per_second()
 	_achievement_t -= dt
@@ -143,12 +156,13 @@ func _draw_bars() -> void:
 		return
 	var c := GameData.faction_color(GameData.selected_id)
 	var f := ThemeDB.fallback_font
+	var fs := int(round(14 * TouchUi.font_scale(get_viewport())))
 	# 生命条
 	var w := 300.0
 	_bars.draw_rect(Rect2(0, 6, w, 18), Color(0, 0, 0, 0.7))
 	_bars.draw_rect(Rect2(0, 6, w * p.hp / float(p.max_hp), 18), c)
 	_bars.draw_rect(Rect2(0, 6, w, 18), c.lightened(0.3), false, 1.5)
-	_bars.draw_string(f, Vector2(8, 21), "%d / %d" % [p.hp, p.max_hp], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color.WHITE)
+	_bars.draw_string(f, Vector2(8, 21), "%d / %d" % [p.hp, p.max_hp], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
 	# 技能 + 冲刺冷却
 	var tm := GameData.touch_mode
 	var slots := [[("" if tm else "右键 ") + p.data.secondary.name, p.cooldown_ratio("skill")], [("" if tm else "空格 ") + "冲刺", p.cooldown_ratio("dash")]]
@@ -160,9 +174,9 @@ func _draw_bars() -> void:
 			_bars.draw_arc(center, 12, -PI / 2, -PI / 2 + TAU * (1.0 - ratio), 24, Color(0.5, 0.5, 0.55), 6)
 		else:
 			_bars.draw_circle(center, 12, c)
-		_bars.draw_string(f, center + Vector2(22, 6), slots[i][0], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.85, 0.92, 1.0))
+		_bars.draw_string(f, center + Vector2(22, 6), slots[i][0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.85, 0.92, 1.0))
 	if p.lock_on:
-		_bars.draw_string(f, Vector2(0, 86), "Q 锁定中", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 0.9, 0.3))
+		_bars.draw_string(f, Vector2(0, 86), "Q 锁定中", HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 0.9, 0.3))
 	# Boss 血条
 	var boss = game.boss
 	if is_instance_valid(boss) and not boss.dead:
@@ -181,6 +195,7 @@ func _draw_bars() -> void:
 func show_choices(options: Array, on_pick: Callable) -> void:
 	_clear_choice()
 	_choice = _panel_root()
+	_choice_opened_ms = Time.get_ticks_msec()
 	var v := _choice.get_child(0).get_child(0) as VBoxContainer
 	v.add_child(_label("选择一项圆桌赐福", 28, Color(0.85, 0.97, 1.0)))
 	var row := HBoxContainer.new()
@@ -197,12 +212,14 @@ func show_choices(options: Array, on_pick: Callable) -> void:
 		if not links.is_empty():
 			preview = ("已有联动：" if links == existing else "触发联动：") + "、".join(links)
 		b.text = "%s · %s · 等级 %d\n\n%s\n\n%s\n[%d]" % [o.name, "稀有" if o.id in ["sword", "fire", "blood", "thunder", "frost", "orbit", "parry", "swift"] else "普通", game.player.blessing_level(o.id) + 1, o.desc, preview, i + 1]
-		b.add_theme_font_size_override("font_size", 16)
+		b.add_theme_font_size_override("font_size", int(round(16 * TouchUi.font_scale(get_viewport()))))
 		b.add_theme_stylebox_override("normal", _box(c.darkened(0.3), Color(0.03, 0.05, 0.1, 0.95)))
 		b.add_theme_stylebox_override("hover", _box(c, Color(0.06, 0.09, 0.16, 1.0), 3))
 		b.add_theme_stylebox_override("pressed", _box(Color.WHITE, Color(0.06, 0.09, 0.16, 1.0), 3))
 		b.mouse_entered.connect(func(): Sfx.play("tick", 0.05))
 		b.pressed.connect(func():
+			if Time.get_ticks_msec() - _choice_opened_ms < 350:
+				return
 			_clear_choice()
 			on_pick.call(o))
 		row.add_child(b)

@@ -17,6 +17,13 @@ func _check(cond: bool, what: String) -> void:
 func _wait(sec: float) -> void:
 	await get_tree().create_timer(sec, true, false, true).timeout
 
+## 死亡停留和淡出按游戏时间计时，Boss 慢镜头期间也保持相同断言边界。
+func _wait_game(sec: float) -> void:
+	var elapsed := 0.0
+	while elapsed < sec:
+		await get_tree().process_frame
+		elapsed += get_process_delta_time()
+
 func _shot(name: String) -> void:
 	if shot_dir == "":
 		return
@@ -179,7 +186,7 @@ func _check_hurt_death(e: Enemy, id: String) -> void:
 		if frame != order.back():
 			order.append(frame)
 	_check(order == [0, 1, 2, 3], "%s 死亡依次显示四帧 %s" % [id, str(order)])
-	await _wait(0.6)
+	await _wait_game(0.6)
 	_check(is_instance_valid(e) and v.body.texture == v.sequences.die[3] and is_equal_approx(e.modulate.a, 1.0), "%s 躺地停留约 0.6 秒" % id)
-	await _wait(0.4)
+	await _wait_game(0.4)
 	_check(not is_instance_valid(e), "%s 停留后淡出并移除" % id)

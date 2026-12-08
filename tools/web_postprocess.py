@@ -15,6 +15,15 @@ META = ('<meta name="claude:search" content="A browser build of Avalon: Neon Dun
 SHIM = r"""
 <!-- avalon-web-loader -->
 <style>
+html, body, canvas { touch-action: none; user-select: none; -webkit-user-select: none;
+  -webkit-touch-callout: none; overscroll-behavior: none; }
+html, body { overflow: hidden; margin: 0; width: 100%; height: 100%; }
+#rotate-hint { display: none; position: fixed; inset: 0; z-index: 10000;
+  align-items: center; justify-content: center; background: #030a16f5;
+  color: #8cfaff; font: bold 26px system-ui; text-align: center; }
+@media (orientation: portrait) { html.avalon-touch #rotate-hint { display: flex; } }
+#safe-insets { position: fixed; visibility: hidden; pointer-events: none;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 #status { background: #030a16; }
 #status-splash { opacity: .16; }
 #status-progress { visibility: hidden; }
@@ -26,6 +35,39 @@ SHIM = r"""
 </style>
 <script>
 (() => {
+  // 浏览器手势在引擎启动前屏蔽；不阻止普通触摸事件传给游戏。
+  const viewport = document.querySelector('meta[name="viewport"]') || document.head.appendChild(document.createElement('meta'));
+  viewport.name = 'viewport';
+  viewport.content = 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover';
+  for (const event of ['contextmenu', 'gesturestart', 'gesturechange', 'gestureend']) {
+    document.addEventListener(event, e => e.preventDefault(), {passive: false});
+  }
+  document.addEventListener('touchmove', e => e.preventDefault(), {passive: false});
+  const hint = document.createElement('div');
+  hint.id = 'rotate-hint';
+  hint.textContent = '请把手机横过来玩';
+  hint.setAttribute('role', 'status');
+  document.body.appendChild(hint);
+  const setTouch = () => document.documentElement.classList.add('avalon-touch');
+  if (navigator.maxTouchPoints > 0 || matchMedia('(pointer: coarse)').matches) setTouch();
+  document.addEventListener('touchstart', () => {
+    setTouch();
+    (async () => {
+      try { await document.documentElement.requestFullscreen?.(); } catch (_) {}
+      try { await screen.orientation?.lock('landscape'); } catch (_) {}
+    })();
+  }, {once: true, passive: true});
+  const safe = document.createElement('div');
+  safe.id = 'safe-insets';
+  document.body.appendChild(safe);
+  window.avalonSafeArea = () => {
+    const style = getComputedStyle(safe);
+    const canvas = document.querySelector('canvas');
+    const sx = canvas ? canvas.width / Math.max(1, canvas.clientWidth) : 1;
+    const sy = canvas ? canvas.height / Math.max(1, canvas.clientHeight) : 1;
+    return [parseFloat(style.paddingLeft) * sx, parseFloat(style.paddingTop) * sy,
+      parseFloat(style.paddingRight) * sx, parseFloat(style.paddingBottom) * sy].map(n => Number.isFinite(n) ? n : 0);
+  };
   const files = __MANIFEST__;
   const total = Object.values(files).flat().reduce((n, p) => n + p.size, 0);
   const loaded = new Map();

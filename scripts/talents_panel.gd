@@ -30,7 +30,12 @@ func _ready() -> void:
 	center.add_child(panel)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 12)
-	panel.add_child(v)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(620, 480)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	panel.add_child(scroll)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(v)
 	_balance = Label.new()
 	_balance.add_theme_font_size_override("font_size", 24)
 	v.add_child(_balance)
@@ -52,6 +57,7 @@ func _ready() -> void:
 	v.add_child(back)
 	Progress.changed.connect(_refresh)
 	_refresh()
+	TouchUi.prepare(self)
 
 func _refresh() -> void:
 	_balance.text = "天赋 · 圣杯碎片：%d" % Progress.shards

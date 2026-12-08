@@ -4,7 +4,7 @@ extends Node
 
 var PATH := "user://settings.cfg"
 signal quality_changed
-const KEYS := ["master", "music", "sfx", "shake", "reduce_flash", "vibration", "button_size", "button_opacity", "left_handed", "auto_attack", "quality", "show_fps"]
+const KEYS := ["master", "music", "sfx", "shake", "reduce_flash", "vibration", "button_size", "button_opacity", "left_handed", "auto_attack", "joy_deadzone", "quality", "show_fps"]
 var quality := 0
 var show_fps := false
 var web_notice_seen := false
@@ -18,6 +18,7 @@ var vibration := true
 var button_size := 1.0
 var button_opacity := 1.0
 var left_handed := false
+var joy_deadzone := 0.18
 var auto_attack := false   # 触屏：有敌人进入射程就自动出主武器，右手只管冲刺和技能
 
 func _ready() -> void:
@@ -57,6 +58,7 @@ func load_settings() -> void:
 	sfx = clampf(c.get_value("audio", "sfx", sfx), 0.0, 1.0)
 	shake = clampf(c.get_value("feel", "shake", shake), 0.0, 1.0)
 	reduce_flash = bool(c.get_value("feel", "reduce_flash", reduce_flash))
+	joy_deadzone = clampf(c.get_value("touch", "joy_deadzone", joy_deadzone), 0.05, 0.35)
 	auto_attack = bool(c.get_value("touch", "auto_attack", auto_attack))
 	vibration = bool(c.get_value("touch", "vibration", vibration))
 	button_size = clampf(c.get_value("touch", "button_size", button_size), 0.8, 1.4)
@@ -71,7 +73,7 @@ func save() -> void:
 	c.set_value("feel", "shake", shake)
 	c.set_value("feel", "reduce_flash", reduce_flash)
 	c.set_value("touch", "auto_attack", auto_attack)
-	for key in ["vibration", "button_size", "button_opacity", "left_handed"]:
+	for key in ["vibration", "button_size", "button_opacity", "left_handed", "joy_deadzone"]:
 		c.set_value("touch", key, get(key))
 	c.set_value("video", "quality", quality)
 	c.set_value("video", "show_fps", show_fps)
@@ -124,6 +126,9 @@ func import_code(code: String) -> String:
 	if not value is Dictionary or not value.get("settings") is Dictionary or not value.get("progress") is Dictionary:
 		return "存档内容无效"
 	var values: Dictionary = value.settings
+	# 旧版存档没有死区设置，保留原来的默认手感。
+	if not values.has("joy_deadzone"):
+		values.joy_deadzone = 0.18
 	for key in KEYS:
 		if not values.has(key):
 			return "存档设置不完整"
@@ -132,8 +137,8 @@ func import_code(code: String) -> String:
 				return "存档设置类型错误"
 		elif not (values[key] is float or values[key] is int) or not is_finite(float(values[key])):
 			return "存档设置数值无效"
-	for key in ["master", "music", "sfx", "shake", "button_size", "button_opacity", "quality"]:
-		var limits: Array = {"button_size": [0.8, 1.4], "button_opacity": [0.3, 1.0], "quality": [0, 2]}.get(key, [0, 1])
+	for key in ["master", "music", "sfx", "shake", "button_size", "button_opacity", "joy_deadzone", "quality"]:
+		var limits: Array = {"joy_deadzone": [0.05, 0.35], "button_size": [0.8, 1.4], "button_opacity": [0.3, 1.0], "quality": [0, 2]}.get(key, [0, 1])
 		if values[key] < limits[0] or values[key] > limits[1]:
 			return "存档设置超出范围"
 	if float(values.quality) != floorf(float(values.quality)) or not Progress.valid_snapshot(value.progress):

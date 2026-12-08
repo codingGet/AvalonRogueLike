@@ -11,11 +11,14 @@ extends Control
 ## 只把手指状态翻译成已有的输入动作（Input.action_press），角色代码不需要知道输入来自哪里。
 
 const JOY_RADIUS := 92.0
-const JOY_DEAD := 0.18
 const AIM_DEAD := 22.0          # 按钮上拖动超过这个距离（像素）才算手动瞄准
 const TAP_MAX_MS := 220         # 双击冲刺：第一下按住不超过这么久才算“点”
 const DOUBLE_TAP_MS := 300      # 两下之间的最长间隔
 const DASH_BUFFER_MS := 150     # 冲刺请求保留这么久：冷却差一点结束时按下也不会丢
+
+var _pause_tap_ms := -100000
+var _cooling := {}
+var _ready_flash := {}
 
 var game: Node
 var aim := Vector2.ZERO          # 手动瞄准方向；为零表示交给自动瞄准
@@ -54,7 +57,8 @@ func _on_mode(on: bool) -> void:
 
 ## 按钮布局随屏幕比例变化（手机 19.5:9 更宽，平板 4:3 更高）
 func _layout() -> void:
-	var s := size
+	var safe := TouchUi.safe_rect(get_viewport()).intersection(Rect2(Vector2.ZERO, size))
+	var s := safe.size
 	var k: float = Settings.button_size
 	draw_alpha = Settings.button_opacity
 	self_modulate.a = draw_alpha
@@ -80,6 +84,8 @@ func _layout() -> void:
 		b.pos = Vector2(s.x - offset.x, offset.y if id in ["pause", "auto"] else s.y - offset.y)
 		if Settings.left_handed and id not in ["pause", "auto"]:
 			b.pos.x = s.x - b.pos.x
+		b.pos += safe.position
+		b.pos = b.pos.clamp(safe.position + Vector2.ONE * b.r * 1.25, safe.end - Vector2.ONE * b.r * 1.25)
 
 func active() -> bool:
 	if not visible or game == null or game.over:
@@ -93,6 +99,13 @@ func _process(_dt: float) -> void:
 		return
 	if not active() and (_joy_finger >= 0 or not _btn_finger.is_empty()):
 		release_all()
+	if active():
+		for id in ["skill", "dash"]:
+			var cooling := cooldown_text(id) != ""
+			if _cooling.get(id, false) and not cooling:
+				_ready_flash[id] = 0.3
+			_cooling[id] = cooling
+			_ready_flash[id] = maxf(0.0, _ready_flash.get(id, 0.0) - _dt)
 	queue_redraw()
 
 func _input(e: InputEvent) -> void:
@@ -148,7 +161,7 @@ func _drag(d: InputEventScreenDrag) -> void:
 			v = pos - _joy_base
 		_joy_knob = pos
 		var m := v / JOY_RADIUS
-		_set_move(m if m.length() > JOY_DEAD else Vector2.ZERO)
+		_set_move(m if m.length() > Settings.joy_deadzone else Vector2.ZERO)
 		get_viewport().set_input_as_handled()
 	elif _btn_finger.has(d.index):
 		var id: String = _btn_finger[d.index]
@@ -180,6 +193,11 @@ func _button_at(pos: Vector2) -> String:
 
 func _press_button(finger: int, id: String, pos: Vector2) -> void:
 	if id == "pause":
+		var now := Time.get_ticks_msec()
+		if now - _pause_tap_ms > 1500:
+			_pause_tap_ms = now
+			return
+		_pause_tap_ms = -100000
 		game.hud.open_pause()
 		release_all()
 		return
@@ -244,6 +262,13 @@ func take_dash() -> bool:
 	_dash_req_ms = -100000
 	return true
 
+## 数字与绘制共用剩余时间，最后不足一帧仍显示 0.1 秒。
+func cooldown_text(id: String) -> String:
+	if not game or not is_instance_valid(game.player):
+		return ""
+	var seconds: float = game.player.cd_secondary if id == "skill" else game.player.cd_dash
+	return "%.1f" % maxf(0.1, seconds) if seconds > 0.0 else ""
+
 func _draw() -> void:
 	if not visible or game == null:
 		return
@@ -254,9 +279,13 @@ func _draw() -> void:
 	if show_controls:
 		var base := _joy_base if _joy_finger >= 0 else Vector2(size.x - 170 if Settings.left_handed else 170, size.y - 170)
 		var knob := _joy_knob if _joy_finger >= 0 else base
+		var safe := TouchUi.safe_rect(get_viewport()).intersection(Rect2(Vector2.ZERO, size))
+		if _joy_finger < 0:
+			base = base.clamp(safe.position + Vector2.ONE * JOY_RADIUS, safe.end - Vector2.ONE * JOY_RADIUS)
+			knob = base
 		var a := 0.55 if _joy_finger >= 0 else 0.22
 		draw_circle(base, JOY_RADIUS, Color(0.02, 0.05, 0.1, a * 0.7))
-		draw_arc(base, JOY_RADIUS, 0, TAU, 48, Color(0.6, 0.85, 1.0, a), 2.5)
+		draw_arc(base, JOY_RADIUS, 0, TAU, 48, Color(0.6, 0.85, 1.0, 1.0 if _move.length() >= 0.99 else a), 4.0 if _move.length() >= 0.99 else 2.5)
 		var kv := knob - base
 		if kv.length() > JOY_RADIUS:
 			kv = kv.normalized() * JOY_RADIUS
@@ -272,6 +301,8 @@ func _draw() -> void:
 		var down := holding(id)
 		draw_circle(b.pos, b.r, Color(0.02, 0.04, 0.09, 0.62 if down else 0.45))
 		draw_arc(b.pos, b.r, 0, TAU, 48, Color(col.r, col.g, col.b, 0.95 if down else 0.7), 4.0 if down else 2.5)
+		if _ready_flash.get(id, 0.0) > 0.0:
+			draw_circle(b.pos, b.r, Color(0.7, 1.0, 1.0, _ready_flash[id]))
 		# 冷却遮罩
 		var ratio := 0.0
 		if is_instance_valid(p):
@@ -284,6 +315,12 @@ func _draw() -> void:
 			draw_circle(b.pos, b.r - 8, Color(col.r, col.g, col.b, 0.35))
 		var fs := 26 if id == "pause" else (20 if b.r > 60 else 16)
 		var txt: String = b.label
+		if id in ["skill", "dash"] and ratio > 0.0:
+			var cd := cooldown_text(id)
+			var cw := f.get_string_size(cd, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x
+			draw_string(f, b.pos + Vector2(-cw / 2, b.r * 0.6), cd, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color.WHITE)
+		if id == "pause":
+			draw_string(f, b.pos + Vector2(-72, 56), "连点两次暂停", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.WHITE)
 		var tw := f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		draw_string_outline(f, b.pos + Vector2(-tw / 2, fs * 0.35), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0, 0, 0, 0.8))
 		draw_string(f, b.pos + Vector2(-tw / 2, fs * 0.35), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, 0.95))

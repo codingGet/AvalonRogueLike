@@ -33,6 +33,7 @@ func _ready() -> void:
 	get_tree().auto_accept_quit = false   # 关窗口时先停声音再退出（见 quit_clean）
 	_ensure_bus("SFX", 0.0)
 	_ensure_bus("Music", MUSIC_DB)
+	_silence_tests()
 	for n in VOL:
 		var p := "res://assets/audio/sfx/%s.wav" % n
 		if ResourceLoader.exists(p):
@@ -157,6 +158,16 @@ func stop_music(fade := 1.0) -> void:
 			var tw := create_tween()
 			tw.tween_property(m, "volume_db", -60.0, fade)
 			tw.tween_callback(m.stop)
+
+## 自动测试（--xxxtest / --autotest / --shot 截图）一律不出声：在总线末尾加一个 -80dB 衰减。
+## 不改音量设置和 F6 静音状态，所以检查这些的测试照常工作；正常游玩不受影响。
+func _silence_tests() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.ends_with("test") or a.begins_with("--shot"):
+			var amp := AudioEffectAmplify.new()
+			amp.volume_db = -80.0
+			AudioServer.add_bus_effect(0, amp)
+			return
 
 func toggle_mute() -> bool:
 	muted = not muted

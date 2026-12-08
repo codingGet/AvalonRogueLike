@@ -52,6 +52,7 @@ func _run() -> void:
 	var exported_code := exported.text
 	_check(exported_code == Settings.export_code(), "导出按钮显示可复制存档码")
 	var export_dialog := exported.get_parent().get_parent() as AcceptDialog
+	_check(export_dialog.get_ok_button().custom_minimum_size.y >= 48 and (panel.find_child("SaveAction", true, false) as Button).custom_minimum_size.y >= 48, "存档对话框按钮高度至少 48")
 	export_dialog.queue_free()
 	await _wait(0.05)
 	(panel.find_child("ImportSave", true, false) as Button).emit_signal("pressed")
