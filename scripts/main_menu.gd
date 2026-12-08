@@ -9,7 +9,6 @@ var _name: Label
 var _title: Label
 var _stats: Label
 var _weapons: RichTextLabel
-var _seed_edit: LineEdit
 var _start: Button
 var _settings: Control
 var _hint: Label
@@ -171,25 +170,19 @@ func _build() -> void:
 	_weapons.add_theme_font_size_override("normal_font_size", 16)
 	rv.add_child(_weapons)
 
-	var seed_row := HBoxContainer.new()
-	rv.add_child(seed_row)
-	seed_row.add_child(_label("种子（可留空）", 16, Color(0.6, 0.75, 0.9)))
-	_seed_edit = LineEdit.new()
-	_seed_edit.placeholder_text = "随机"
-	_seed_edit.custom_minimum_size = Vector2(140, 0)
-	if GameData.custom_seed >= 0:
-		_seed_edit.text = str(GameData.custom_seed)
-	seed_row.add_child(_seed_edit)
+	# 种子输入收进了设置面板；这里只留一个设置按钮
+	var set_row := HBoxContainer.new()
+	rv.add_child(set_row)
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	seed_row.add_child(spacer)
+	set_row.add_child(spacer)
 	var set_btn := Button.new()
 	set_btn.name = "SettingsButton"
 	set_btn.text = "设置"
 	set_btn.custom_minimum_size = Vector2(96, 0)
 	set_btn.add_theme_font_size_override("font_size", 16)
 	set_btn.pressed.connect(open_settings)
-	seed_row.add_child(set_btn)
+	set_row.add_child(set_btn)
 
 	_start = Button.new()
 	_start.text = "进入地牢"
@@ -255,8 +248,6 @@ func _select(id: String) -> void:
 		_cards[k].modulate = Color.WHITE if k == id else Color(0.72, 0.72, 0.78)
 
 func _on_start() -> void:
-	var t := _seed_edit.text.strip_edges()
-	GameData.custom_seed = int(t) if t.is_valid_int() else -1
 	Sfx.play("start", 0.0)
 	GameData.new_run()
 	get_tree().change_scene_to_file("res://scenes/game.tscn")
@@ -271,6 +262,7 @@ func open_settings() -> void:
 		return
 	Sfx.play("click", 0.0)
 	_settings = SettingsPanel.new()
+	_settings.show_seed = true   # 种子只在开局前能改
 	_settings.closed.connect(func(): _settings = null)
 	add_child(_settings)
 

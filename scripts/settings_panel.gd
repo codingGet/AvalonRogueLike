@@ -5,6 +5,7 @@ extends Control
 signal closed
 
 var _rows := {}
+var show_seed := false   # 选人界面打开时显示“地牢种子”输入；暂停菜单里不显示
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -58,6 +59,27 @@ func _ready() -> void:
 		Sfx.play("click", 0.0))
 	v.add_child(flash)
 
+	if show_seed:
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 12)
+		v.add_child(h)
+		var l := Label.new()
+		l.text = "地牢种子"
+		l.custom_minimum_size = Vector2(110, 0)
+		l.add_theme_font_size_override("font_size", 18)
+		h.add_child(l)
+		var ed := LineEdit.new()
+		ed.name = "SeedEdit"
+		ed.placeholder_text = "留空 = 随机"
+		ed.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
+		ed.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ed.custom_minimum_size = Vector2(0, 40)
+		ed.add_theme_font_size_override("font_size", 18)
+		if GameData.custom_seed >= 0:
+			ed.text = str(GameData.custom_seed)
+		ed.text_changed.connect(set_seed)
+		h.add_child(ed)
+
 	var back := Button.new()
 	back.name = "Back"
 	back.text = "返回"
@@ -108,6 +130,11 @@ func set_value(key: String, x: float) -> void:
 	Settings.apply()
 	if _rows.has(key) and not is_equal_approx(_rows[key].value, x):
 		_rows[key].set_value_no_signal(x)
+
+## 同一个种子永远生成同一套地牢；空或非数字 = 每局随机
+func set_seed(t: String) -> void:
+	t = t.strip_edges()
+	GameData.custom_seed = int(t) if t.is_valid_int() and int(t) >= 0 else -1
 
 func close() -> void:
 	Settings.save()

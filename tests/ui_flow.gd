@@ -43,6 +43,7 @@ func _run() -> void:
 	hud.open_settings()
 	await _wait(0.1)
 	var panel = hud.settings_panel()
+	_check(panel.find_child("SeedEdit", true, false) == null, "暂停菜单里的设置不显示种子输入")
 	_check(panel != null and not hud._pause.visible, "设置面板打开，暂停菜单隐藏")
 	panel.set_value("music", 0.3)
 	panel.set_value("sfx", 0.0)
@@ -114,6 +115,12 @@ func _run() -> void:
 	(menu.find_child("SettingsButton", true, false) as Button).emit_signal("pressed")
 	await _wait(0.1)
 	_check(is_instance_valid(menu._settings), "选人界面能打开设置")
+	var seed_ed := menu._settings.find_child("SeedEdit", true, false) as LineEdit
+	_check(seed_ed != null and menu.find_child("SeedEdit", true, false) == seed_ed, "选人界面的种子输入在设置面板里")
+	menu._settings.set_seed("123")
+	var s1 := GameData.custom_seed
+	menu._settings.set_seed("  ")
+	_check(s1 == 123 and GameData.custom_seed == -1, "输入种子生效，清空后恢复随机")
 	Input.parse_input_event(ev)
 	await _wait(0.2)
 	_check(not is_instance_valid(menu._settings) and get_tree().current_scene == menu, "Esc 关闭设置，不会开局")
