@@ -48,6 +48,7 @@ var light_texture: Texture2D
 var run_time := 0.0
 var over := false
 var normal_kills := 0
+var elite_kills := 0
 var bosses_killed := 0
 var earned_shards := 0
 var _post: ColorRect
@@ -139,6 +140,7 @@ func start_floor(n: int) -> void:
 	player.global_position = cell_center(gen.rooms[gen.start_room].get_center())
 	if player.floor_heal > 0.0 and player.hp < player.max_hp:
 		player.heal(int(round(player.max_hp * player.floor_heal)))
+	player.reset_floor_passive()
 	player.knock_vel = Vector2.ZERO
 	cam.target = player
 	cam.snap_to(player.global_position)
@@ -231,7 +233,9 @@ func _spawn_enemies(n: int) -> void:
 			count = 2
 		for i in count:
 			var c: Vector2i = cells[rng.randi_range(0, cells.size() - 1)]
-			_spawn(_roll_kind(n, rng), cell_center(c), n, rng)
+			var enemy := _spawn(_roll_kind(n, rng), cell_center(c), n, rng)
+			if rng.randf() < [0.05, 0.12, 0.2][n - 1]:
+				enemy.apply_elite(["狂暴", "护盾", "分裂", "吸血"][rng.randi_range(0, 3)])
 
 func _roll_kind(n: int, rng: RandomNumberGenerator) -> String:
 	var w: Dictionary = SPAWN_WEIGHTS[n]
@@ -245,7 +249,7 @@ func _roll_kind(n: int, rng: RandomNumberGenerator) -> String:
 			return k
 	return "grunt"
 
-func _spawn(kind_id: String, pos: Vector2, n: int, rng: RandomNumberGenerator) -> void:
+func _spawn(kind_id: String, pos: Vector2, n: int, rng: RandomNumberGenerator) -> Enemy:
 	var k: Dictionary = ENEMY_KINDS[kind_id].duplicate()
 	if kind_id == "boss" and GameData.selected_id == "mordred":
 		k.name = "堕落兰斯洛特"
@@ -258,6 +262,7 @@ func _spawn(kind_id: String, pos: Vector2, n: int, rng: RandomNumberGenerator) -
 	enemies_alive += 1
 	if kind_id == "boss":
 		boss = e
+	return e
 
 ## Boss 第一次发现玩家：换 Boss 战音乐 + 咆哮
 func on_boss_engaged() -> void:
@@ -267,6 +272,21 @@ func on_boss_engaged() -> void:
 	Fx.shake(0.5)
 
 func on_enemy_died(e: Enemy) -> void:
+	# 先登记子体再扣母体，最后一个分裂精英不会提前开启传送门。
+	if e.elite == "分裂":
+		for i in 2:
+			var child := Enemy.new()
+			var rng := RandomNumberGenerator.new()
+			rng.seed = GameData.sub_seed(floor_n, 4) + normal_kills * 2 + i
+			child.setup(self, e.kind, floor_n, rng)
+			child.max_hp = maxi(1, int(round(e.max_hp * 0.35)))
+			child.hp = child.max_hp
+			child.scale = Vector2.ONE * 0.7
+			child.position = e.position
+			level.add_child(child)
+			enemies_alive += 1
+	if e.elite != "":
+		elite_kills += 1
 	enemies_alive -= 1
 	if e.is_boss:
 		bosses_killed += 1
@@ -341,7 +361,7 @@ func _finish(victory: bool, cause: String) -> void:
 		c.name, c.title, GameData.run_seed, floor_n, GameData.FLOORS, player.kills, int(run_time)]
 	if not victory:
 		lines += "\n致命一击：%s" % cause
-	earned_shards = Progress.settle(normal_kills, floor_n, bosses_killed, victory)
+	earned_shards = Progress.settle(normal_kills, floor_n, bosses_killed, victory, elite_kills)
 	lines += "\n本局获得 %d 圣杯碎片（共 %d）" % [earned_shards, Progress.shards]
 	hud.show_end(victory, lines)
 
@@ -422,7 +442,7 @@ func find_path(from: Vector2, goal: Vector2i) -> PackedVector2Array:
 		return PackedVector2Array()
 	return astar.get_point_path(s, goal, true)
 
-func spawn_bolt(pos: Vector2, vel: Vector2, dmg: int, from_player: bool, color: Color, size: float, pierce: int, homing: float) -> void:
+func spawn_bolt(pos: Vector2, vel: Vector2, dmg: int, from_player: bool, color: Color, size: float, pierce: int, homing: float) -> Projectile:
 	var b := Projectile.new()
 	b.game = self
 	b.vel = vel
@@ -434,3 +454,4 @@ func spawn_bolt(pos: Vector2, vel: Vector2, dmg: int, from_player: bool, color: 
 	b.homing = homing
 	b.position = pos
 	level.add_child(b)
+	return b

@@ -24,7 +24,7 @@ var victories := 0
 
 func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():
-		if arg in ["--autotest", "--uitest", "--touchtest", "--atktest", "--enemyatktest", "--metatest", "--feeltest"]:
+		if arg in ["--autotest", "--uitest", "--touchtest", "--atktest", "--enemyatktest", "--metatest", "--feeltest", "--elitetest"]:
 			path = "user://progress_test.cfg"
 	# 回归测试从默认属性开始，避免先前测试买过的天赋影响战斗检查。
 	if path == "user://progress.cfg":
@@ -89,8 +89,8 @@ func upgrade(id: String) -> bool:
 	return true
 
 ## 普通击杀与首领奖励分开计算；第一层也计入抵达层数。
-func settle(normal_kills: int, reached: int, bosses: int, victory: bool) -> int:
-	var earned := maxi(normal_kills, 0) + maxi(reached, 0) * 10 + maxi(bosses, 0) * 50 + (30 if victory else 0)
+func settle(normal_kills: int, reached: int, bosses: int, victory: bool, elites: int = 0) -> int:
+	var earned := maxi(elites, 0) * 5 + maxi(normal_kills, 0) + maxi(reached, 0) * 10 + maxi(bosses, 0) * 50 + (30 if victory else 0)
 	shards += earned
 	best_floor = maxi(best_floor, reached)
 	if victory:

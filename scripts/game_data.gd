@@ -14,42 +14,55 @@ const FLOORS := 3
 #   guard  格挡      duration(无敌秒数) + 小范围震退
 const CHARACTERS: Array[Dictionary] = [
 	{"id": "arthur", "name": "亚瑟", "title": "永恒之王", "faction": "good", "hp": 120, "speed": 230,
+		"passive": {"name": "王者光环", "desc": "身边140像素内敌人受到伤害增加12%"},
 		"primary": {"name": "王剑横斩", "type": "arc", "damage": 22, "cooldown": 0.38, "range": 74, "arc": 120, "knock": 260},
 		"secondary": {"name": "王者剑气", "type": "bolt", "damage": 34, "cooldown": 3.0, "speed": 680, "count": 1, "spread": 0, "pierce": 99, "homing": 0.0, "size": 15}},
 	{"id": "lancelot_good", "name": "兰斯洛特", "title": "湖上骑士", "faction": "good", "hp": 105, "speed": 262,
+		"passive": {"name": "连击加速", "desc": "连续命中获得6%攻速，最多5层，2秒未命中清空"},
 		"primary": {"name": "疾风突刺", "type": "thrust", "damage": 17, "cooldown": 0.22, "range": 100, "width": 24, "knock": 160},
 		"secondary": {"name": "贯星一枪", "type": "thrust", "damage": 52, "cooldown": 2.4, "range": 175, "width": 34, "knock": 420}},
 	{"id": "percival", "name": "帕西瓦尔", "title": "圣枪骑士", "faction": "good", "hp": 135, "speed": 222,
+		"passive": {"name": "圣枪延伸", "desc": "突刺射程增加35%"},
 		"primary": {"name": "圣枪刺击", "type": "thrust", "damage": 24, "cooldown": 0.42, "range": 115, "width": 28, "knock": 240},
 		"secondary": {"name": "圣盾", "type": "guard", "damage": 12, "cooldown": 5.0, "duration": 1.4, "radius": 90, "knock": 380}},
 	{"id": "gawain", "name": "高文", "title": "太阳骑士", "faction": "good", "hp": 145, "speed": 212,
+		"passive": {"name": "烈日", "desc": "每8秒蓄能，下一次攻击伤害翻倍"},
 		"primary": {"name": "烈日重斩", "type": "arc", "damage": 32, "cooldown": 0.55, "range": 80, "arc": 150, "knock": 360},
 		"secondary": {"name": "日轮", "type": "nova", "damage": 38, "cooldown": 5.0, "radius": 150, "knock": 420}},
 	{"id": "guinevere", "name": "桂妮薇儿", "title": "玫瑰王后", "faction": "good", "hp": 92, "speed": 242,
+		"passive": {"name": "玫瑰庇护", "desc": "每层第一次致命伤保留1点生命"},
 		"primary": {"name": "霓虹玫瑰", "type": "bolt", "damage": 14, "cooldown": 0.28, "speed": 540, "count": 1, "spread": 0, "pierce": 0, "homing": 1.5, "size": 9},
 		"secondary": {"name": "圣愈", "type": "heal", "cooldown": 9.0, "amount": 0.3}},
 	{"id": "merlin", "name": "梅林", "title": "大法师", "faction": "good", "hp": 86, "speed": 226,
+		"passive": {"name": "飞弹弹射", "desc": "飞弹命中后弹射另一敌人一次，造成60%伤害"},
 		"primary": {"name": "奥术飞弹", "type": "bolt", "damage": 16, "cooldown": 0.34, "speed": 430, "count": 1, "spread": 0, "pierce": 0, "homing": 4.0, "size": 11},
 		"secondary": {"name": "星界新星", "type": "nova", "damage": 32, "cooldown": 4.0, "radius": 165, "knock": 360}},
 	{"id": "servant", "name": "忠臣", "title": "圆桌守卫", "faction": "good", "hp": 165, "speed": 215,
+		"passive": {"name": "坚守", "desc": "静止0.8秒后受到伤害减少30%"},
 		"primary": {"name": "盾击", "type": "arc", "damage": 18, "cooldown": 0.45, "range": 64, "arc": 110, "knock": 440},
 		"secondary": {"name": "铁壁", "type": "guard", "damage": 16, "cooldown": 4.5, "duration": 1.6, "radius": 100, "knock": 460}},
 	{"id": "mordred", "name": "莫德雷德", "title": "叛逆之子", "faction": "evil", "hp": 140, "speed": 232,
+		"passive": {"name": "叛逆", "desc": "生命低于40%时伤害增加25%"},
 		"primary": {"name": "血枪", "type": "thrust", "damage": 26, "cooldown": 0.45, "range": 112, "width": 28, "knock": 260},
 		"secondary": {"name": "叛逆冲击", "type": "nova", "damage": 34, "cooldown": 4.5, "radius": 140, "knock": 400}},
 	{"id": "morgana", "name": "莫甘娜", "title": "妖女", "faction": "evil", "hp": 90, "speed": 236,
+		"passive": {"name": "诅咒", "desc": "命中叠加诅咒，3层引爆周围敌人"},
 		"primary": {"name": "诅咒双弹", "type": "bolt", "damage": 11, "cooldown": 0.22, "speed": 580, "count": 2, "spread": 12, "pierce": 0, "homing": 0.0, "size": 9},
 		"secondary": {"name": "血月新星", "type": "nova", "damage": 30, "cooldown": 4.0, "radius": 160, "knock": 340}},
 	{"id": "assassin", "name": "刺客", "title": "暗影之刃", "faction": "evil", "hp": 85, "speed": 285,
+		"passive": {"name": "背刺", "desc": "从敌人背后命中，伤害增加50%"},
 		"primary": {"name": "影刃", "type": "arc", "damage": 15, "cooldown": 0.17, "range": 58, "arc": 95, "knock": 120},
 		"secondary": {"name": "飞刀扇", "type": "bolt", "damage": 15, "cooldown": 2.2, "speed": 720, "count": 5, "spread": 40, "pierce": 1, "homing": 0.0, "size": 8}},
 	{"id": "lancelot_evil", "name": "堕落兰斯洛特", "title": "黑骑士", "faction": "evil", "hp": 122, "speed": 246,
+		"passive": {"name": "黑暗冲锋", "desc": "每次冲刺穿过敌人造成24点伤害"},
 		"primary": {"name": "黑枪连刺", "type": "thrust", "damage": 21, "cooldown": 0.3, "range": 104, "width": 26, "knock": 200},
 		"secondary": {"name": "堕落冲锋", "type": "thrust", "damage": 48, "cooldown": 2.6, "range": 180, "width": 36, "knock": 460}},
 	{"id": "oberon", "name": "奥伯伦", "title": "赤袍隐者", "faction": "evil", "hp": 110, "speed": 236,
+		"passive": {"name": "猎手标记", "desc": "弩箭命中标记敌人，使其受到伤害增加20%"},
 		"primary": {"name": "穿心弩", "type": "bolt", "damage": 20, "cooldown": 0.45, "speed": 640, "count": 1, "spread": 0, "pierce": 2, "homing": 0.0, "size": 10},
 		"secondary": {"name": "赤影", "type": "guard", "damage": 14, "cooldown": 5.0, "duration": 1.3, "radius": 90, "knock": 360}},
 	{"id": "minion", "name": "爪牙", "title": "叛军先锋", "faction": "evil", "hp": 155, "speed": 220,
+		"passive": {"name": "怒火", "desc": "每次受伤积累15%伤害，最多3层，下次攻击消耗"},
 		"primary": {"name": "重拳", "type": "arc", "damage": 24, "cooldown": 0.5, "range": 66, "arc": 140, "knock": 380},
 		"secondary": {"name": "战吼", "type": "nova", "damage": 26, "cooldown": 4.5, "radius": 130, "knock": 440}},
 ]
@@ -168,6 +181,9 @@ func _parse_debug_args() -> void:
 			var et: Node = load("res://tests/enemy_attack_anim.gd").new()
 			et.process_mode = Node.PROCESS_MODE_ALWAYS
 			add_child.call_deferred(et)
+		elif a == "--elitetest":
+			var ep: Node = load("res://tests/elite_passive.gd").new()
+			add_child.call_deferred(ep)
 		elif a == "--uitest":
 			# 暂停菜单 / 设置 / 方位音效的流程测试，见 tests/ui_flow.gd
 			var t: Node = load("res://tests/ui_flow.gd").new()
@@ -302,7 +318,7 @@ func _autotest_step(dt: float) -> void:
 	if game == null or not game.has_method("start_floor"):
 		return
 	if game.over:
-		var expected: int = game.normal_kills + game.floor_n * 10 + game.bosses_killed * 50 + 30
+		var expected: int = game.elite_kills * 5 + game.normal_kills + game.floor_n * 10 + game.bosses_killed * 50 + 30
 		var meta_ok: bool = game.earned_shards == expected and Progress.shards == expected and Progress.victories == 1 and Progress.best_floor == FLOORS
 		print("AUTOTEST meta: earned=", game.earned_shards, " total=", Progress.shards, " correct=", meta_ok)
 		print("AUTOTEST end: sfx_loaded=", Sfx.loaded_count(), " music=", ResourceLoader.exists("res://assets/audio/music/boss.wav"), " victory=", game.player.hp > 0, " floor=", game.floor_n, " log=", _auto_log)

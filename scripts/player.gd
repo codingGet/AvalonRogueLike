@@ -43,7 +43,45 @@ var knock_vel := Vector2.ZERO
 var lock_on := false
 var lock_target: Node2D = null
 var kills := 0
+var combo_stacks := 0
+var combo_t := 0.0
+var sun_t := 0.0
+var sun_ready := false
+var rose_used := false
+var still_t := 0.0
+var fury_stacks := 0
+var _attack_mult := 1.0
+var _dash_hits := {}
+
 var _fx: Array[Dictionary] = []   # 挥砍/突刺/新星的残影
+
+## 换层重置一次性免死和站定计时。
+func reset_floor_passive() -> void:
+	rose_used = false
+	still_t = 0.0
+
+func passive_tick(dt: float, moving: bool) -> void:
+	combo_t = maxf(0.0, combo_t - dt)
+	if combo_t <= 0.0:
+		combo_stacks = 0
+	still_t = 0.0 if moving else still_t + dt
+	if data.id == "gawain" and not sun_ready:
+		sun_t += dt
+		if sun_t >= 8.0:
+			sun_ready = true
+			sun_t = 0.0
+
+func effective_atk_speed() -> float:
+	return atk_speed * (1.0 + combo_stacks * 0.06 if data.id == "lancelot_good" else 1.0)
+
+## 冲刺轨迹按线段检测，每次冲刺每个敌人只命中一次。
+func dash_passive(from: Vector2, to: Vector2) -> void:
+	if data.id != "lancelot_evil":
+		return
+	for e in _enemies():
+		if not _dash_hits.has(e) and e.global_position.distance_to(Geometry2D.get_closest_point_to_segment(e.global_position, from, to)) < radius + e.radius:
+			_dash_hits[e] = true
+			deal_hit(e, int(round(24 * dmg_mult)), _dash_dir * 160.0, "")
 
 func setup(g: Node, char_data: Dictionary) -> void:
 	game = g
@@ -99,6 +137,7 @@ func _physics_process(dt: float) -> void:
 	_fx = _fx.filter(func(f): return f.t < f.dur)
 
 	var move := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	passive_tick(dt, move.length() > 0.1 or _dash_t > 0.0 or knock_vel.length() > 5.0)
 	# 瞄准：锁定目标优先，否则跟随鼠标
 	if lock_on and (not is_instance_valid(lock_target) or lock_target.dead):
 		lock_target = _find_target()
@@ -135,7 +174,10 @@ func _physics_process(dt: float) -> void:
 		velocity = move * speed
 	velocity += knock_vel
 	knock_vel = knock_vel.lerp(Vector2.ZERO, 1.0 - exp(-12.0 * dt))
+	var before_move := global_position
 	move_and_slide()
+	if _dash_t > 0.0:
+		dash_passive(before_move, global_position)
 	visual.set_motion(get_real_velocity())
 
 	visual.face(aim_dir)
@@ -171,6 +213,7 @@ func _start_dash(dir: Vector2) -> void:
 		visual.cancel_attack()
 		_fx = _fx.filter(func(f): return f.type not in ["arc", "thrust"])
 	_melee_attack = false
+	_dash_hits.clear()
 	_dash_dir = dir
 	_dash_t = DASH_TIME
 	cd_dash = dash_cd
@@ -181,8 +224,36 @@ func _start_dash(dir: Vector2) -> void:
 
 ## 暴击在实际命中时独立掷骰，近战、范围技能、飞弹共用。
 func deal_hit(enemy: Enemy, amount: int, knock: Vector2, tier: String, heavy := false) -> void:
+	if enemy.dead or enemy.state == "rage":
+		return
+	var mult := 1.0
+	match data.id:
+		"arthur":
+			if global_position.distance_to(enemy.global_position) <= 140.0:
+				mult *= 1.12
+		"mordred":
+			if hp < max_hp * 0.4:
+				mult *= 1.25
+		"assassin":
+			if enemy.facing.dot((global_position - enemy.global_position).normalized()) < -0.5:
+				mult *= 1.5
+		"lancelot_good":
+			combo_stacks = mini(5, combo_stacks + 1)
+			combo_t = 2.0
+		"oberon":
+			if tier != "":
+				enemy.marked = true
 	var critical := randf() < crit_chance
-	enemy.take_damage(int(round(amount * 1.6)) if critical else amount, knock, tier, critical, heavy)
+	enemy.take_damage(int(round(amount * mult * (1.6 if critical else 1.0))), knock, tier, critical, heavy)
+	if data.id == "morgana":
+		enemy.curses += 1
+		if enemy.curses >= 3:
+			enemy.curses = 0
+			Fx.burst(get_parent(), enemy.hit_center(), Color(0.7, 0.2, 1.0), 20, 200.0)
+			for other in _enemies():
+				if other.global_position.distance_to(enemy.global_position) <= 95.0:
+					other.take_damage(int(round(22 * dmg_mult)), Vector2.ZERO, "诅咒")
+
 
 ## 触屏「自动攻击」：开着时，最近的可见敌人进入主武器射程就自动出招（近战看挥砍距离，远程 520）
 var _auto_target: Node2D = null
@@ -227,13 +298,22 @@ func _find_target() -> Node2D:
 	return best
 
 func _dmg(w: Dictionary) -> int:
-	return int(round(w.get("damage", 0) * dmg_mult))
+	return int(round(w.get("damage", 0) * dmg_mult * _attack_mult))
 
 func _use(w: Dictionary, primary: bool) -> void:
 	if _dash_t > 0.0 and w.type in ["arc", "thrust"]:
 		return
+	_attack_mult = 1.0
+	if w.has("damage"):
+		if data.id == "gawain" and sun_ready:
+			_attack_mult *= 2.0
+			sun_ready = false
+			_fx.append({"type": "nova", "radius": 90.0, "t": 0.0, "dur": 0.4, "color": Color(1.0, 0.8, 0.15)})
+		if data.id == "minion":
+			_attack_mult *= 1.0 + fury_stacks * 0.15
+			fury_stacks = 0
 	if primary:
-		cd_primary = w.cooldown / atk_speed
+		cd_primary = w.cooldown / effective_atk_speed()
 	else:
 		cd_secondary = w.cooldown * skill_cd_mult
 	var origin := hit_center()
@@ -241,7 +321,7 @@ func _use(w: Dictionary, primary: bool) -> void:
 	if w.type == "arc" or w.type == "thrust":
 		_melee_attack = true
 		visual.face(aim_dir)
-		visual.play_attack(clampf(w.cooldown / (atk_speed if primary else 1.0) * 0.9, 0.16, 0.34))
+		visual.play_attack(clampf(w.cooldown / (effective_atk_speed() if primary else 1.0) * 0.9, 0.16, 0.34))
 	match w.type:
 		"arc":
 			var rng: float = w.range * range_mult
@@ -262,7 +342,7 @@ func _use(w: Dictionary, primary: bool) -> void:
 			Sfx.play("swing", 0.12)
 			_fx.append({"type": "arc", "dir": aim_dir, "range": rng, "half": half, "t": 0.0, "dur": 0.16})
 		"thrust":
-			var rng2: float = w.range * range_mult
+			var rng2: float = w.range * range_mult * (1.35 if data.id == "percival" else 1.0)
 			for e in _enemies():
 				var v2: Vector2 = e.hit_center() - origin
 				var along := v2.dot(aim_dir)
@@ -303,6 +383,7 @@ func _use(w: Dictionary, primary: bool) -> void:
 			var amount := int(max_hp * w.amount)
 			heal(amount)
 			_fx.append({"type": "nova", "radius": 60.0, "t": 0.0, "dur": 0.4, "color": Color(0.4, 1.0, 0.7)})
+	_attack_mult = 1.0
 	if hits > 0:
 		Sfx.play("hit", 0.1, 0.0, 0.9 if primary else 0.75)
 		Fx.shake(0.35)
@@ -337,6 +418,14 @@ func on_kill() -> void:
 func take_damage(amount: int, knock: Vector2, cause: String) -> void:
 	if dead or invuln > 0.0:
 		return
+	if data.id == "servant" and still_t >= 0.8:
+		amount = maxi(1, int(round(amount * 0.7)))
+	if data.id == "minion":
+		fury_stacks = mini(3, fury_stacks + 1)
+	if data.id == "guinevere" and not rose_used and amount >= hp:
+		amount = maxi(0, hp - 1)
+		rose_used = true
+		_fx.append({"type": "nova", "radius": 60.0, "t": 0.0, "dur": 0.5, "color": Color(1.0, 0.4, 0.7)})
 	hp -= amount
 	Fx.vibrate(40, 0.7)
 	invuln = 0.55

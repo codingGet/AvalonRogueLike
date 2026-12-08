@@ -274,7 +274,7 @@ func _select(id: String) -> void:
 	_title.add_theme_color_override("font_color", col)
 	_stats.text = "生命 %d    移速 %d" % [c.hp, c.speed]
 	var tm := GameData.touch_mode
-	_weapons.text = _weapon_line(c.primary, "攻击键" if tm else "左键") + "\n\n" + _weapon_line(c.secondary, "技能键" if tm else "右键")
+	_weapons.text = _weapon_line(c.primary, "攻击键" if tm else "左键") + "\n\n" + _weapon_line(c.secondary, "技能键" if tm else "右键") + "\n\n[b]被动 · %s[/b]\n%s" % [c.passive.name, c.passive.desc]
 	for k in _cards:
 		_cards[k].button_pressed = false
 		_cards[k].modulate = Color.WHITE if k == id else Color(0.72, 0.72, 0.78)

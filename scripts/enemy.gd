@@ -14,6 +14,12 @@ var speed := 120.0
 var radius := 15.0
 var dead := false
 var is_boss := false
+var elite := ""
+var shield := 0
+var marked := false
+var curses := 0
+var facing := Vector2.DOWN
+var cooldown_mult := 1.0
 
 var state := "idle"
 var state_t := 0.0
@@ -33,6 +39,34 @@ var _dash_hit := false
 var _boss_phase := 0
 var _ring_left := 0
 var _ring_fired := false
+
+## 词条只应用一次；分裂子体没有词条，不能继续分裂。
+func apply_elite(affix: String) -> void:
+	if is_boss or elite != "":
+		return
+	elite = affix
+	max_hp = int(round(max_hp * 2.2))
+	hp = max_hp
+	scale *= 1.15
+	match affix:
+		"狂暴":
+			speed *= 1.35
+			cooldown_mult = 0.7
+			attack_cd *= cooldown_mult
+			color = Color(1.0, 0.15, 0.15)
+		"护盾":
+			shield = int(round(max_hp * 0.5))
+			color = Color(0.2, 0.55, 1.0)
+		"分裂": color = Color(0.25, 1.0, 0.4)
+		"吸血": color = Color(0.75, 0.3, 1.0)
+	visual.mat.set_shader_parameter("outline_color", color)
+
+## 以玩家实际损失的生命吸血，无敌和免死不会产生虚假的治疗。
+func damage_player(amount: int, knock: Vector2, cause: String) -> void:
+	var before: int = game.player.hp
+	game.player.take_damage(amount, knock, cause)
+	if elite == "吸血" and not dead:
+		hp = mini(max_hp, hp + maxi(0, before - game.player.hp))
 
 func setup(g: Node, k: Dictionary, floor_n: int, rng: RandomNumberGenerator) -> void:
 	game = g
@@ -141,7 +175,7 @@ func _physics_process(dt: float) -> void:
 		"windup":
 			if state_t >= windup_time():
 				_strike(p, d)
-				attack_cd = kind.get("cooldown", 1.0)
+				attack_cd = kind.get("cooldown", 1.0) * cooldown_mult
 				_change("recover")
 		"charge_windup":
 			if state_t >= charge_time():
@@ -151,9 +185,9 @@ func _physics_process(dt: float) -> void:
 			desired = tele_dir * (2.0 if is_boss else 3.6)
 			if not _dash_hit and global_position.distance_to(p.global_position) < radius + p.radius + 8.0:
 				_dash_hit = true
-				p.take_damage(int(kind.dmg * (1.4 if is_boss else 1.0)), tele_dir * 420.0, kind.name)
+				damage_player(int(kind.dmg * (1.4 if is_boss else 1.0)), tele_dir * 420.0, kind.name)
 			if state_t >= dash_time() or get_slide_collision_count() > 0 and state_t > 0.1:
-				attack_cd = kind.get("cooldown", 1.0) + (0.5 if is_boss else 1.2)
+				attack_cd = (kind.get("cooldown", 1.0) + (0.5 if is_boss else 1.2)) * cooldown_mult
 				_change("recover")
 		"ring":
 			if state_t >= 0.45 and _ring_left > 0 and not _ring_fired:
@@ -192,11 +226,14 @@ func _physics_process(dt: float) -> void:
 	move_and_slide()
 	visual.set_motion(get_real_velocity())
 	if desired.length() > 0.1:
+		facing = desired.normalized()
 		visual.face(desired)
 	elif state in ["windup", "charge_windup"]:
+		facing = tele_dir
 		visual.face(tele_dir)
 	elif is_instance_valid(p):
-		visual.face(p.global_position - global_position)
+		facing = (p.global_position - global_position).normalized()
+		visual.face(facing)
 
 ## 感知：10Hz，先比距离，再做视线检测；关掉 AI 时不看墙，只看距离。
 func _sense(dt: float, p: Node2D) -> void:
@@ -266,7 +303,7 @@ func _strike(p: Node2D, _d: float) -> void:
 		"melee", "boss":
 			Sfx.play_at("enemy_swing", global_position, 0.12, 2.0 if is_boss else 0.0, 0.7 if is_boss else 1.0)
 			if in_melee_sector(p.global_position):
-				p.take_damage(kind.dmg, tele_dir * 360.0, kind.name)
+				damage_player(kind.dmg, tele_dir * 360.0, kind.name)
 			Fx.burst(get_parent(), global_position + tele_dir * radius, color, 6, 160.0)
 		"ranged":
 			Sfx.play_at("enemy_bolt", global_position, 0.12)
@@ -277,7 +314,7 @@ func _strike(p: Node2D, _d: float) -> void:
 				var a := base
 				if n > 1:
 					a += -spread * 0.5 + spread * i / float(n - 1)
-				game.spawn_bolt(hit_center(), Vector2.from_angle(a) * kind.bolt_speed, kind.dmg, false, color, 8.0, 0, 0.0)
+				game.spawn_bolt(hit_center(), Vector2.from_angle(a) * kind.bolt_speed, kind.dmg, false, color, 8.0, 0, 0.0).source_enemy = self
 
 func _boss_think(p: Node2D, d: float) -> void:
 	if _boss_phase == 0 and hp < max_hp * 0.5:
@@ -323,11 +360,17 @@ func _fire_ring(n: int, offset: float) -> void:
 func take_damage(amount: int, knock: Vector2, tier: String, critical := false, heavy := false) -> void:
 	if dead or state == "rage":
 		return
-	hp -= amount
+	if marked:
+		amount = int(round(amount * 1.2))
+	var shielded := shield > 0
+	var absorbed := mini(shield, amount)
+	shield -= absorbed
+	hp -= amount - absorbed
 	Fx.vibrate(15, 0.45)
 	aware = true
 	last_seen = game.player.global_position
 	knock_vel += knock * (0.25 if is_boss else 1.0)
+	visual.mat.set_shader_parameter("flash_color", Color(0.2, 0.6, 1.0) if shielded else Color.WHITE)
 	visual.hit_flash()
 	visual.play_hurt()
 	Fx.damage_number(get_parent(), global_position, amount, Color(1.0, 0.95, 0.05) if critical else (Color.WHITE if amount < 30 else Color(1.0, 0.85, 0.3)), amount >= 30 or critical, critical)
@@ -371,12 +414,18 @@ func _process(_dt: float) -> void:
 func _draw() -> void:
 	if dead:
 		return
-	# 血条（满血不画）
-	if hp < max_hp and not is_boss:
+	# 血条（精英始终显示，普通敌人受伤后显示）
+	if (hp < max_hp or elite != "") and not is_boss:
 		var w := radius * 2.4
 		var y: float = -kind.height - 8.0
 		draw_rect(Rect2(-w * 0.5, y, w, 4), Color(0, 0, 0, 0.7))
 		draw_rect(Rect2(-w * 0.5, y, w * hp / float(max_hp), 4), color)
+	if elite != "":
+		draw_string(ThemeDB.fallback_font, Vector2(-18, -kind.height - 14), elite, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, color)
+	if shield > 0:
+		draw_arc(Vector2(0, -kind.height * 0.4), radius + 5, 0, TAU, 32, Color(0.2, 0.6, 1.0), 2.0)
+	if marked:
+		draw_circle(Vector2(0, -kind.height - 25), 4, Color(1.0, 0.4, 0.2))
 	# 地面预警：外缘向中心填充，无周期闪烁，减少闪光时同样稳定。
 	var warn := color.lerp(Color(1.0, 0.1, 0.2), 0.7)
 	warn.a = 0.14

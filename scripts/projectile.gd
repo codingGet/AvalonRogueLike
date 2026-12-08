@@ -12,6 +12,8 @@ var color := Color.WHITE
 var from_player := true
 var life := 2.2
 var knock := 120.0
+var source_enemy: Enemy
+var bounced := false
 var _hit := {}
 var _trail: Array[Vector2] = []
 
@@ -59,6 +61,8 @@ func _physics_process(dt: float) -> void:
 			if global_position.distance_to(e.hit_center()) < radius + e.radius:
 				_hit[e] = true
 				game.player.deal_hit(e, damage, vel.normalized() * knock, "medium")
+				if bounce_from(e):
+					return
 				if pierce <= 0:
 					queue_free()
 					return
@@ -66,8 +70,35 @@ func _physics_process(dt: float) -> void:
 	else:
 		var p = game.player
 		if is_instance_valid(p) and not p.dead and global_position.distance_to(p.hit_center()) < radius + p.radius:
-			p.take_damage(damage, vel.normalized() * knock, "敌方飞弹")
+			if is_instance_valid(source_enemy):
+				source_enemy.damage_player(damage, vel.normalized() * knock, "敌方飞弹")
+			else:
+				p.take_damage(damage, vel.normalized() * knock, "敌方飞弹")
 			queue_free()
+
+## 梅林的飞弹只弹射一次，沿新方向飞向可见且未命中的目标。
+func bounce_from(enemy: Enemy) -> bool:
+	if bounced or game.player.data.id != "merlin":
+		return false
+	var target: Enemy = null
+	var distance := 240.0
+	for other in get_tree().get_nodes_in_group("enemies"):
+		if other == enemy or other.dead or _hit.has(other):
+			continue
+		var d: float = global_position.distance_to(other.hit_center())
+		if d < distance and game.line_of_sight(global_position, other.hit_center()):
+			distance = d
+			target = other
+	if target == null:
+		return false
+	bounced = true
+	_hit[enemy] = true
+	damage = maxi(1, int(round(damage * 0.6)))
+	vel = (target.hit_center() - global_position).normalized() * vel.length()
+	homing = 0.0
+	pierce = 0
+	life = maxf(life, 0.8)
+	return true
 
 func _nearest_enemy(max_d: float) -> Node2D:
 	var best: Node2D = null
