@@ -1,0 +1,9 @@
+atk-arthur|art_src/raw/char-arthur.png
+atk-gawain|art_src/raw/char-gawain.png
+atk-lancelot_good|art_src/raw/char-lancelot_good.png
+atk-percival|art_src/raw/char-percival.png
+atk-mordred|art_src/raw/char-mordred.png
+atk-lancelot_evil|art_src/raw/char-lancelot_evil.png
+atk-servant|art_src/raw/char-servant.png
+atk-minion|art_src/raw/char-minion.png
+atk-assassin|art_src/raw/char-assassin.png

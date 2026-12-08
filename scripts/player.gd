@@ -174,6 +174,9 @@ func _use(w: Dictionary, primary: bool) -> void:
 		cd_secondary = w.cooldown * skill_cd_mult
 	var origin := hit_center()
 	var hits := 0
+	if w.type == "arc" or w.type == "thrust":
+		visual.face(aim_dir)
+		visual.play_attack(clampf(w.cooldown / (atk_speed if primary else 1.0) * 0.9, 0.16, 0.34))
 	match w.type:
 		"arc":
 			var rng: float = w.range * range_mult

@@ -111,6 +111,8 @@ python -I tools/gen_audio.py assets/audio
 & "<Godot_console.exe>" --headless --path . res://scenes/game.tscn -- --char=arthur --seed=42 --uitest
 # 触屏：注入真实触摸事件测摇杆、多指、手动/自动瞄准、按钮、暂停、结算（可加 --resolution 2340x1080 / 2048x1536）
 & "<Godot_console.exe>" --path . res://scenes/game.tscn -- --char=arthur --seed=42 --touchtest
+# 近战攻击动作：挥砍时切到攻击帧、左右翻转、结束回到站立帧（每个角色跑一次；加 --atkshot=xx.png 在挥出那帧截图）
+& "<Godot_console.exe>" --headless --path . res://scenes/game.tscn -- --char=arthur --seed=42 --atktest
 ```
 
 调试参数还有 `--touch`（直接进入触屏模式）和 `--open=pause|settings`（配合 `--shot` 截菜单图）。
@@ -120,4 +122,8 @@ python -I tools/gen_audio.py assets/audio
 - `imgAsset/*.webp`：项目原有角色头像。
 - `assets/`：由本机 Codex CLI 的图像生成（gpt-image-2，经 `gpt-image-2` SKILL 的 Mode D，模型参数 `gpt-6.1-sol`）
   按 `imgAsset` 头像风格生成，再用 `tools/process_sprites.py` 处理。原图和提示词在 `art_src/`。
+  9 个近战角色（亚瑟、高文、兰斯洛特、帕西瓦尔、莫德雷德、堕落兰斯洛特、忠臣、爪牙、刺客）另有 Codex 画的
+  4 帧攻击动作（蓄力→挥出→送出→收招，`assets/sprites/chars/*_atk_0..3.png`），挥砍/突刺时武器跟着动；
+  由 `python tools/process_sprites.py attack art_src/raw/atk-<id>.png assets/sprites/chars/<id>.png assets/sprites/chars/<id> 4`
+  按站立图的像素比例切出，脚的位置和地面线与站立图对齐。
   **属于 AI 生成内容**，上架 Steam 等平台时需要在 AI 内容披露中注明。

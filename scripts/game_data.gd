@@ -150,6 +150,10 @@ func _parse_debug_args() -> void:
 			var tt: Node = load("res://tests/touch_flow.gd").new()
 			tt.process_mode = Node.PROCESS_MODE_ALWAYS
 			add_child.call_deferred(tt)
+		elif a == "--atktest":
+			var at: Node = load("res://tests/attack_anim.gd").new()
+			at.process_mode = Node.PROCESS_MODE_ALWAYS
+			add_child.call_deferred(at)
 		elif a == "--uitest":
 			# 暂停菜单 / 设置 / 方位音效的流程测试，见 tests/ui_flow.gd
 			var t: Node = load("res://tests/ui_flow.gd").new()

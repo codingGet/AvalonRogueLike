@@ -1,0 +1,7 @@
+ROLE/PURPOSE: 4-frame MELEE ATTACK animation sprite strip for a top-down action roguelike game character.
+SUBJECT: the exact same character as the attached reference sprite — identical face, hair, armor, colors, cape, weapon and proportions. Do not redesign anything.
+ANIMATION: a quick shadow-blade dagger slash in 4 frames, left to right: (1) WIND-UP: blade drawn back across the body, crouched low; (2) SLASH: blade whipping forward in a horizontal arc; (3) FOLLOW-THROUGH: blade extended far to the right, body low and leaning; (4) RECOVER: back to a crouched ready stance. The blade clearly changes angle and position in every frame.
+VIEW: same top-down three-quarter overhead camera as the reference, character facing and attacking toward the RIGHT side of the screen, full body head to boots in every frame, feet planted on the same ground line in every frame.
+STYLE LOCK: identical painterly rendering, thin dark outline, neon emissive lines and level of detail as the reference. The weapon is drawn crisply in every frame (no motion blur), only a thin faint neon arc trail is allowed in frame 2.
+TECHNICAL OUTPUT: wide 2:1 canvas, exactly 4 figures in one horizontal row, same body size and same ground line, evenly spaced with very wide empty gaps so no figure or weapon touches another figure or the canvas edge. Background ONE flat solid pure chroma-key green (#00FF00), uniform, no floor, no cast shadow, no glow on the background.
+EXCLUDE: text, numbers, frame borders, grid lines, extra characters, motion blur, cropped weapons, duplicated weapons.

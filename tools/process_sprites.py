@@ -103,6 +103,36 @@ def components(im: Image.Image, min_area_ratio: float = 0.01):
     return [b[:4] for b in out]
 
 
+def feet_x(im: Image.Image) -> float:
+    """最下面 12% 行里不透明像素的平均 x：用来对齐脚的位置（武器不影响）。"""
+    a = im.getchannel("A")
+    box = mask_bbox(im)
+    y0 = box[3] - max(1, int((box[3] - box[1]) * 0.12))
+    px = a.load()
+    xs = [x for y in range(y0, box[3]) for x in range(box[0], box[2]) if px[x, y] > 128]
+    return sum(xs) / len(xs) if xs else (box[0] + box[2]) / 2
+
+
+def column_split(im: Image.Image, n: int):
+    """帧挨得太近、连通区域并在一起时：在每个等分点附近找不透明像素最少的那一列切开。"""
+    a = im.getchannel("A")
+    w, h = a.size
+    px = a.load()
+    cols = [sum(1 for y in range(0, h, 2) if px[x, y] > 128) for x in range(w)]
+    cuts = [0]
+    for k in range(1, n):
+        c = w * k // n
+        lo, hi = c - w // (2 * n), c + w // (2 * n)
+        cuts.append(min(range(lo, hi), key=lambda x: (cols[x], abs(x - c))))
+    cuts.append(w)
+    boxes = []
+    for x0, x1 in zip(cuts, cuts[1:]):
+        seg = Image.new("RGBA", im.size, (0, 0, 0, 0))
+        seg.paste(im.crop((x0, 0, x1, h)), (x0, 0))
+        boxes.append(mask_bbox(seg))
+    return boxes
+
+
 def make_tile(im: Image.Image, size: int) -> Image.Image:
     im = im.convert("RGB")
     s = min(im.size)
@@ -173,6 +203,44 @@ def main(argv: list[str]) -> None:
             canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
             canvas.alpha_composite(c, ((size - c.width) // 2, size - c.height - int(size * 0.04)))
             out = f"{prefix}_{i}.png"
+            canvas.save(out)
+            print("saved", out)
+    elif mode == "attack":
+        # 攻击帧：argv = strip.png  idle.png  输出前缀  帧数
+        # 按站立图的像素比例缩放（不是按画布塞满），挥出去的武器放在更大的画布里，
+        # 脚的水平位置和地面线与站立图对齐，这样切到攻击帧时身体不会跳动或缩放
+        im = key_green(Image.open(argv[1]))
+        idle = Image.open(argv[2]).convert("RGBA")
+        prefix = Path(argv[3])
+        n = int(argv[4])
+        boxes = components(im)
+        print(f"found {len(boxes)} frames, expected {n}")
+        if len(boxes) != n:
+            boxes = column_split(im, n)
+            print("  fallback column split:", boxes)
+        ib = mask_bbox(idle)
+        idle_h = ib[3] - ib[1]
+        idle_bottom = ib[3]
+        idle_feet_x = feet_x(idle)
+        crops = []
+        for b in boxes:
+            c = im.crop(b)
+            crops.append(c.crop(mask_bbox(c)))
+        # 身体高度：取各帧里最矮的那一帧（举剑的帧会比身体高）
+        body_h = min(c.height for c in crops)
+        scale = idle_h / body_h * (float(argv[5]) if len(argv) > 5 else 1.0)
+        cw, ch = size * 5 // 2, size * 3 // 2
+        prefix.parent.mkdir(parents=True, exist_ok=True)
+        for i, c in enumerate(crops):
+            c = c.resize((max(1, round(c.width * scale)), max(1, round(c.height * scale))), Image.LANCZOS)
+            fx = feet_x(c)
+            x = round(cw / 2 + (idle_feet_x - size / 2) - fx)
+            y = (ch - (size - idle_bottom)) - c.height
+            canvas = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
+            canvas.alpha_composite(c, (max(0, x), max(0, y)))
+            if x < 0 or y < 0 or x + c.width > cw:
+                print("  warning: frame", i, "clipped", (x, y, c.size))
+            out = f"{prefix}_atk_{i}.png"
             canvas.save(out)
             print("saved", out)
     elif mode == "grid":

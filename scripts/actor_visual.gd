@@ -13,6 +13,9 @@ var _t := 0.0
 var pulse := 0.0 : set = set_pulse
 var idle_tex: Texture2D
 var walk_frames: Array[Texture2D] = []   # Codex 画的 4 帧走路序列（*_walk_0..3.png）
+var attack_frames: Array[Texture2D] = [] # Codex 画的 4 帧近战攻击（*_atk_0..3.png）：蓄力、挥出、送出、收招
+var _atk_t := 0.0
+var _atk_dur := 0.0
 var hover := false                        # 无人机这类没有腿的：上下浮动代替走路
 var _move_speed := 0.0
 var _anim_t := 0.0
@@ -44,6 +47,12 @@ func setup(sprite_path: String, portrait_id: String, c: Color, h: float) -> void
 				walk_frames.append(load(fp))
 		if walk_frames.size() != 4:
 			walk_frames.clear()
+		for i in 4:
+			var ap := sprite_path.replace(".png", "_atk_%d.png" % i)
+			if ResourceLoader.exists(ap):
+				attack_frames.append(load(ap))
+		if attack_frames.size() != 4:
+			attack_frames.clear()
 	else:
 		is_token = true
 		mat.shader = _token_shader
@@ -84,14 +93,38 @@ func _animate(dt: float) -> void:
 		_anim_t += dt * clampf(_move_speed / 180.0, 0.6, 1.8)
 	else:
 		_anim_t = 0.0
-	if not walk_frames.is_empty():
-		body.texture = walk_frames[int(_anim_t * 9.0) % 4] if moving else idle_tex
+	if attacking():
+		_atk_t += dt
+		# 蓄力帧短、挥出和送出帧占大头，最后收招
+		var k := _atk_t / _atk_dur
+		var f := 0 if k < 0.18 else (1 if k < 0.45 else (2 if k < 0.78 else 3))
+		_set_tex(attack_frames[f])
 		body.position.y = _body_y
+	elif not walk_frames.is_empty():
+		_set_tex(walk_frames[int(_anim_t * 9.0) % 4] if moving else idle_tex)
+		body.position.y = _body_y
+	elif not attack_frames.is_empty():
+		_set_tex(idle_tex)
 	elif hover:
 		body.position.y = _body_y - 4.0 + sin(_t * 4.0) * 3.0
 	else:
 		# 没有走路帧的：用轻微上下颠动表示在走
 		body.position.y = _body_y - (absf(sin(_anim_t * 9.0)) * 3.0 if moving else 0.0)
+
+## 播放一次近战攻击动作（武器跟着挥动）；没有攻击帧的角色什么也不做
+func play_attack(dur: float) -> void:
+	if attack_frames.is_empty():
+		return
+	_atk_dur = dur
+	_atk_t = 0.0
+
+func attacking() -> bool:
+	return _atk_dur > 0.0 and _atk_t < _atk_dur
+
+func _set_tex(t: Texture2D) -> void:
+	if body.texture != t:
+		body.texture = t
+		body.offset = Vector2(0, -t.get_height() * 0.5)   # 攻击帧画布更大：始终让画布底边对齐脚底
 
 func hit_flash() -> void:
 	Fx.flash(mat)
