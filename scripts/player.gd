@@ -6,7 +6,8 @@ signal died(cause: String)
 
 const DASH_SPEED := 720.0
 const DASH_TIME := 0.16
-const DASH_CD := 0.85
+var dash_cd := 0.85
+var floor_heal := 0.0
 
 var game: Node
 var data: Dictionary
@@ -44,8 +45,11 @@ func setup(g: Node, char_data: Dictionary) -> void:
 	game = g
 	data = char_data
 	color = GameData.faction_color(data.id)
-	max_hp = data.hp
+	max_hp = int(round(data.hp * (1.0 + 0.08 * Progress.talent_level("body"))))
 	hp = max_hp
+	dmg_mult = 1.0 + 0.06 * Progress.talent_level("blade")
+	dash_cd = 0.85 * (1.0 - 0.08 * Progress.talent_level("dash"))
+	floor_heal = 0.15 * Progress.talent_level("blessing")
 	speed = data.speed
 	collision_layer = 2
 	collision_mask = 1
@@ -74,7 +78,7 @@ func cooldown_ratio(which: String) -> float:
 		"skill":
 			return clampf(cd_secondary / maxf(data.secondary.cooldown * skill_cd_mult, 0.01), 0.0, 1.0)
 		"dash":
-			return clampf(cd_dash / DASH_CD, 0.0, 1.0)
+			return clampf(cd_dash / dash_cd, 0.0, 1.0)
 	return 0.0
 
 func _physics_process(dt: float) -> void:
@@ -119,7 +123,7 @@ func _physics_process(dt: float) -> void:
 		if touch_dash and tc.dash_dir != Vector2.ZERO and move.length() <= 0.1:
 			_dash_dir = tc.dash_dir   # 双击摇杆：第二下刚按下还没拖，用上一次走的方向
 		_dash_t = DASH_TIME
-		cd_dash = DASH_CD
+		cd_dash = dash_cd
 		invuln = maxf(invuln, DASH_TIME + 0.06)
 		Sfx.play("dash", 0.1)
 		Fx.vibrate(10, 0.35)

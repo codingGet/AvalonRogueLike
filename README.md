@@ -78,6 +78,27 @@ pyftsubset NotoSansSC-Regular.otf --text-file=chars.txt --output-file=assets/fon
 3 层地牢，每层清空敌人后开启传送门 → 圆桌赐福三选一 → 下一层；第 3 层击败莫德雷德通关。
 同一个种子生成同样的地图和刷怪（每层、每种用途独立子种子）。
 
+## 局外成长
+
+进度单独保存在 `user://progress.cfg`，记录圣杯碎片余额、已解锁角色、天赋等级、历史最佳层数和通关次数。
+胜利或死亡时结算：每击杀一个普通敌人 +1、每抵达一层 +10（含第一层）、击败 Boss +50、通关额外 +30。
+结算页显示本局收入与当前余额，同一局只结算一次。
+
+亚瑟、梅林、莫德雷德、莫甘娜默认解锁。选人卡上显示其余角色的锁和价格（60～150 碎片），选择后可购买；
+余额不足时显示差额，锁定角色不能进入地牢。命令行 `--char=角色编号` 可绕过锁定，方便调试。
+
+选人界面的「天赋」提供四条永久成长，每条三级，升级费用依次为 40 / 80 / 120 碎片：
+
+| 天赋 | 每级效果 |
+|---|---|
+| 圣杯之躯 | 最大生命 +8%（按角色基础生命计算，四舍五入） |
+| 王者之刃 | 伤害 +6% |
+| 湖中祝福 | 每层开始回复最大生命的 15%（四舍五入，不超过上限） |
+| 疾风步 | 冲刺冷却 -8% |
+
+同一天赋的等级效果相加，开局应用；局内赐福继续在此基础上生效。购买立即保存。
+所有流程测试使用 `user://progress_test.cfg`，不读写玩家成长存档；成长测试还会备份并恢复原测试存档。
+
 ## SKILL 分工
 
 | SKILL | 落在哪里 |
@@ -113,6 +134,8 @@ python -I tools/gen_audio.py assets/audio
 & "<Godot_console.exe>" --headless --path . --script res://tests/test_dungeon.gd
 # 整局流程自动跑通（清怪→传送门→升级→Boss→通关）
 & "<Godot_console.exe>" --headless --path . res://scenes/game.tscn -- --char=arthur --seed=42 --autotest
+# 局外成长：结算、解锁与天赋扣费/持久化、开局属性、换层回血、两种分辨率的按钮边界与存档隔离
+& "<Godot_console.exe>" --headless --path . res://scenes/main_menu.tscn -- --char=arthur --seed=42 --metatest
 # 暂停菜单 / 设置存读盘 / 震屏与闪光开关 / 方位音效 / 放弃本局（22 项）
 & "<Godot_console.exe>" --headless --path . res://scenes/game.tscn -- --char=arthur --seed=42 --uitest
 # 触屏：注入真实触摸事件测摇杆、多指、手动/自动瞄准、按钮、暂停、结算（可加 --resolution 2340x1080 / 2048x1536）

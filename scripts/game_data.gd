@@ -65,6 +65,7 @@ var touch_mode := false
 var _mouse_events := {}   # 触屏模式下暂时拿掉的鼠标按键绑定（否则手指点哪都会触发“攻击”）
 
 var selected_id := "arthur"
+var debug_character := false
 var run_seed := 0
 var custom_seed := -1
 ## F1 AI / F2 手感 / F3 光影 / F5 寻路线 —— 视频里的“实机开关对照”
@@ -133,6 +134,7 @@ func _parse_debug_args() -> void:
 			_shot_combat = true
 		elif a.begins_with("--char="):
 			selected_id = a.substr(7)
+			debug_character = true
 		elif a.begins_with("--seed="):
 			custom_seed = int(a.substr(7))
 			new_run()
@@ -150,6 +152,10 @@ func _parse_debug_args() -> void:
 			var tt: Node = load("res://tests/touch_flow.gd").new()
 			tt.process_mode = Node.PROCESS_MODE_ALWAYS
 			add_child.call_deferred(tt)
+		elif a == "--metatest":
+			var mt: Node = load("res://tests/meta_flow.gd").new()
+			mt.process_mode = Node.PROCESS_MODE_ALWAYS
+			add_child.call_deferred(mt)
 		elif a == "--atktest":
 			var at: Node = load("res://tests/attack_anim.gd").new()
 			at.process_mode = Node.PROCESS_MODE_ALWAYS
@@ -292,8 +298,11 @@ func _autotest_step(dt: float) -> void:
 	if game == null or not game.has_method("start_floor"):
 		return
 	if game.over:
+		var expected: int = game.normal_kills + game.floor_n * 10 + game.bosses_killed * 50 + 30
+		var meta_ok: bool = game.earned_shards == expected and Progress.shards == expected and Progress.victories == 1 and Progress.best_floor == FLOORS
+		print("AUTOTEST meta: earned=", game.earned_shards, " total=", Progress.shards, " correct=", meta_ok)
 		print("AUTOTEST end: sfx_loaded=", Sfx.loaded_count(), " music=", ResourceLoader.exists("res://assets/audio/music/boss.wav"), " victory=", game.player.hp > 0, " floor=", game.floor_n, " log=", _auto_log)
-		Sfx.quit_clean(0 if game.floor_n == FLOORS and game.player.hp > 0 else 1)
+		Sfx.quit_clean(0 if game.floor_n == FLOORS and game.player.hp > 0 and meta_ok else 1)
 		return
 	game.player.invuln = 99.0
 	if game.hud.choosing():

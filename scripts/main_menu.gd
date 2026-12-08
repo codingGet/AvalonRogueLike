@@ -12,6 +12,9 @@ var _weapons: RichTextLabel
 var _start: Button
 var _settings: Control
 var _hint: Label
+var _balance: Label
+var _unlock: Button
+var _talents: Control
 const KEY_HINT := "WASD 移动 · 鼠标左键 主武器 · 右键 技能 · 空格 冲刺 · Q 自动锁敌
 F1 AI开关 · F2 手感开关 · F3 光影开关 · F5 显示 A* 寻路线 · F6 静音 · 游戏中 Esc 暂停"
 const TOUCH_HINT := "左半屏拖动 移动 · 右下大键 攻击（按住拖动可手动瞄准）
@@ -25,6 +28,7 @@ func _ready() -> void:
 	Fx.reset_time()
 	get_tree().paused = false
 	_build()
+	Progress.changed.connect(_refresh_progress)
 	_select(GameData.selected_id)
 	Sfx.play_music("menu", 1.5)
 
@@ -97,17 +101,22 @@ func _build() -> void:
 	var margin := MarginContainer.new()
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
 	for side in ["left", "right", "top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 36)
+		margin.add_theme_constant_override("margin_" + side, 24)
 	add_child(margin)
 
 	var root := VBoxContainer.new()
 	root.add_theme_constant_override("separation", 14)
 	margin.add_child(root)
 
+	var header := HBoxContainer.new()
+	root.add_child(header)
 	var title := _label("AVALON · 霓虹地牢", 44, Color(0.85, 0.97, 1.0))
 	title.add_theme_color_override("font_outline_color", GameData.GOOD)
 	title.add_theme_constant_override("outline_size", 3)
-	root.add_child(title)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(title)
+	_balance = _label("", 20, GameData.GOOD)
+	header.add_child(_balance)
 	root.add_child(_label("赛博亚瑟王 · 俯视角地牢肉鸽 —— 选择你的角色", 18, Color(0.6, 0.75, 0.9)))
 
 	var body := HBoxContainer.new()
@@ -122,13 +131,15 @@ func _build() -> void:
 		var head := "圆桌 · 正义方" if faction == "good" else "叛军 · 邪恶方"
 		left.add_child(_label(head, 20, GameData.GOOD if faction == "good" else GameData.EVIL))
 		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 10)
+		row.add_theme_constant_override("separation", 6)
 		left.add_child(row)
 		for c in GameData.CHARACTERS:
 			if c.faction == faction:
 				row.add_child(_make_card(c))
 
 	_hint = _label("WASD 移动 · 鼠标左键 主武器 · 右键 技能 · 空格 冲刺 · Q 自动锁敌\nF1 AI开关 · F2 手感开关 · F3 光影开关 · F5 显示 A* 寻路线 · F6 静音 · 游戏中 Esc 暂停", 15, Color(0.55, 0.68, 0.82))
+	_hint.custom_minimum_size.x = 650
+	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	left.add_child(_hint)
 	_update_hint(GameData.touch_mode)
 	GameData.touch_mode_changed.connect(_update_hint)
@@ -155,10 +166,14 @@ func _build() -> void:
 	_big.offset_left = 4; _big.offset_top = 4; _big.offset_right = -4; _big.offset_bottom = -4
 	_big_frame.add_child(_big)
 	var nv := VBoxContainer.new()
+	nv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(nv)
 	_name = _label("", 32)
 	_title = _label("", 18)
 	_stats = _label("", 16, Color(0.8, 0.88, 0.95))
+	_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_stats.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	nv.add_child(_name)
 	nv.add_child(_title)
 	nv.add_child(_stats)
@@ -169,17 +184,26 @@ func _build() -> void:
 	_weapons.scroll_active = false
 	_weapons.add_theme_font_size_override("normal_font_size", 16)
 	rv.add_child(_weapons)
+	_unlock = Button.new()
+	_unlock.custom_minimum_size.y = 44
+	_unlock.pressed.connect(func(): Progress.unlock(GameData.selected_id))
+	rv.add_child(_unlock)
 
-	# 种子输入收进了设置面板；这里只留一个设置按钮
+	# 局外成长与设置入口；种子输入仍在设置面板内。
 	var set_row := HBoxContainer.new()
 	rv.add_child(set_row)
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	set_row.add_child(spacer)
+	var talent_btn := Button.new()
+	talent_btn.text = "天赋"
+	talent_btn.custom_minimum_size = Vector2(96, 44)
+	talent_btn.pressed.connect(open_talents)
+	set_row.add_child(talent_btn)
 	var set_btn := Button.new()
 	set_btn.name = "SettingsButton"
 	set_btn.text = "设置"
-	set_btn.custom_minimum_size = Vector2(96, 0)
+	set_btn.custom_minimum_size = Vector2(96, 44)
 	set_btn.add_theme_font_size_override("font_size", 16)
 	set_btn.pressed.connect(open_settings)
 	set_row.add_child(set_btn)
@@ -194,7 +218,7 @@ func _build() -> void:
 func _make_card(c: Dictionary) -> Button:
 	var col: Color = GameData.GOOD if c.faction == "good" else GameData.EVIL
 	var b := Button.new()
-	b.custom_minimum_size = Vector2(104, 128)
+	b.custom_minimum_size = Vector2(88, 128)
 	b.focus_mode = Control.FOCUS_NONE
 	b.add_theme_stylebox_override("normal", _style(col.darkened(0.45), Color(0.02, 0.03, 0.07, 0.9)))
 	b.add_theme_stylebox_override("hover", _style(col, Color(0.04, 0.06, 0.12, 0.95)))
@@ -205,14 +229,22 @@ func _make_card(c: Dictionary) -> Button:
 	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tr.position = Vector2(5, 5)
-	tr.size = Vector2(94, 94)
+	tr.size = Vector2(78, 78)
 	b.add_child(tr)
 	var l := _label(c.name, 15, col.lightened(0.3))
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	l.position = Vector2(0, 101)
-	l.size = Vector2(104, 22)
+	l.position = Vector2(0, 84)
+	l.size = Vector2(88, 22)
+	l.add_theme_font_size_override("font_size", 12)
 	b.add_child(l)
+	var lock_label := _label("", 12, Color(1.0, 0.8, 0.4))
+	lock_label.name = "LockPrice"
+	lock_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lock_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lock_label.position = Vector2(0, 106)
+	lock_label.size = Vector2(88, 20)
+	b.add_child(lock_label)
 	b.pressed.connect(func():
 		Sfx.play("click", 0.0)
 		_select(c.id))
@@ -246,8 +278,27 @@ func _select(id: String) -> void:
 	for k in _cards:
 		_cards[k].button_pressed = false
 		_cards[k].modulate = Color.WHITE if k == id else Color(0.72, 0.72, 0.78)
+	_refresh_progress()
+
+func _refresh_progress() -> void:
+	_balance.text = "圣杯碎片：%d" % Progress.shards
+	var id := GameData.selected_id
+	var locked := not Progress.is_unlocked(id)
+	_start.disabled = locked and not GameData.debug_character
+	_unlock.visible = locked
+	if locked:
+		var price: int = Progress.PRICES.get(id, 0)
+		_unlock.disabled = Progress.shards < price
+		_unlock.text = "解锁 · %d 碎片%s" % [price, "（还差 %d）" % (price - Progress.shards) if Progress.shards < price else ""]
+	for key in _cards:
+		var label: Label = _cards[key].get_node("LockPrice")
+		label.text = "" if Progress.is_unlocked(key) else "锁 · %d 碎片" % Progress.PRICES.get(key, 0)
 
 func _on_start() -> void:
+	if is_instance_valid(_talents) or is_instance_valid(_settings):
+		return
+	if not Progress.is_unlocked(GameData.selected_id) and not GameData.debug_character:
+		return
 	Sfx.play("start", 0.0)
 	GameData.new_run()
 	get_tree().change_scene_to_file("res://scenes/game.tscn")
@@ -258,7 +309,7 @@ func _update_hint(touch: bool) -> void:
 		_select(GameData.selected_id)
 
 func open_settings() -> void:
-	if is_instance_valid(_settings):
+	if is_instance_valid(_settings) or is_instance_valid(_talents):
 		return
 	Sfx.play("click", 0.0)
 	_settings = SettingsPanel.new()
@@ -266,8 +317,15 @@ func open_settings() -> void:
 	_settings.closed.connect(func(): _settings = null)
 	add_child(_settings)
 
+func open_talents() -> void:
+	if is_instance_valid(_settings) or is_instance_valid(_talents):
+		return
+	_talents = TalentsPanel.new()
+	_talents.closed.connect(func(): _talents = null)
+	add_child(_talents)
+
 func _unhandled_input(e: InputEvent) -> void:
-	if is_instance_valid(_settings):
+	if is_instance_valid(_settings) or is_instance_valid(_talents):
 		return
 	if e.is_action_pressed("ui_accept"):
 		_on_start()

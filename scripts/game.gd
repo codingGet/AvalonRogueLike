@@ -47,6 +47,9 @@ var enemies_alive := 0
 var light_texture: Texture2D
 var run_time := 0.0
 var over := false
+var normal_kills := 0
+var bosses_killed := 0
+var earned_shards := 0
 var _post: ColorRect
 var _canvas_mod: CanvasModulate
 var _moon: Node2D
@@ -134,6 +137,8 @@ func start_floor(n: int) -> void:
 
 	level.add_child(player)
 	player.global_position = cell_center(gen.rooms[gen.start_room].get_center())
+	if player.floor_heal > 0.0 and player.hp < player.max_hp:
+		player.heal(int(round(player.max_hp * player.floor_heal)))
 	player.knock_vel = Vector2.ZERO
 	cam.target = player
 	cam.snap_to(player.global_position)
@@ -263,6 +268,10 @@ func on_boss_engaged() -> void:
 
 func on_enemy_died(e: Enemy) -> void:
 	enemies_alive -= 1
+	if e.is_boss:
+		bosses_killed += 1
+	else:
+		normal_kills += 1
 	player.on_kill()
 	if e == boss:
 		hud.flash_message("莫德雷德倒下了！", 2.5)
@@ -332,6 +341,8 @@ func _finish(victory: bool, cause: String) -> void:
 		c.name, c.title, GameData.run_seed, floor_n, GameData.FLOORS, player.kills, int(run_time)]
 	if not victory:
 		lines += "\n致命一击：%s" % cause
+	earned_shards = Progress.settle(normal_kills, floor_n, bosses_killed, victory)
+	lines += "\n本局获得 %d 圣杯碎片（共 %d）" % [earned_shards, Progress.shards]
 	hud.show_end(victory, lines)
 
 func _unhandled_input(e: InputEvent) -> void:
