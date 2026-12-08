@@ -5,6 +5,7 @@ extends Node
 ## 若系统自动缩小窗口，在 -- 后同时加 --touch-resolution=2048x1536，强制校验实际尺寸。
 
 var _fails: Array[String] = []
+var _feedback_completed := false
 
 func _check(cond: bool, what: String) -> void:
 	print("  [%s] %s" % ["OK" if cond else "FAIL", what])
@@ -317,6 +318,7 @@ func _run() -> void:
 	_check(Fx.vibration_requests == requests + 1, "命中震动在六十毫秒内限流")
 
 	await _feedback_checks(game, tc, p)
+	_check(_feedback_completed, "触屏反馈检查完整执行至三选一保护结束")
 	await _menu_checks(game)
 
 	# 6. 暂停键 → 暂停菜单；菜单打开时按钮隐藏，触摸不驱动角色
@@ -409,8 +411,17 @@ func _feedback_checks(game: Node, tc: TouchControls, p: Node) -> void:
 	_touch(1, skill, true)
 	_drag(1, skill + Vector2(-70, 30))
 	await _wait(0.03)
-	var line: PackedVector2Array = p.touch_aim_line()
-	_check(line.size() == 2 and is_equal_approx(line[0].distance_to(line[1]), p.data.secondary.speed * 2.2 + 18.0) and (line[1] - line[0]).normalized().dot(tc.aim) > 0.99, "技能世界瞄准线方向与弹道射程正确")
+	# 各技能的数据字段不同，用已知数值覆盖飞弹、范围、突刺、格挡和治疗。
+	var saved_data: Dictionary = p.data
+	var saved_range: float = p.range_mult
+	p.range_mult = 1.2
+	var cases := {"arthur": 680.0 * 2.2 + 18.0, "gawain": 150.0 * 1.2, "lancelot_good": 175.0 * 1.2, "percival": 90.0 * 1.2, "guinevere": 80.0 * 1.2}
+	for id in cases:
+		p.data = GameData.get_char(id)
+		var line: PackedVector2Array = p.touch_aim_line()
+		_check(line.size() == 2 and is_equal_approx(line[0].distance_to(line[1]), cases[id]) and (line[1] - line[0]).normalized().dot(tc.aim) > 0.99, "技能世界瞄准线方向与弹道射程正确：%s" % id)
+	p.data = saved_data
+	p.range_mult = saved_range
 	_touch(1, skill, false)
 	var safe := Rect2(Vector2(60, 28), tc.size - Vector2(110, 60))
 	TouchUi.safe_override = safe
@@ -439,6 +450,7 @@ func _feedback_checks(game: Node, tc: TouchControls, p: Node) -> void:
 	button.emit_signal("pressed")
 	_check(picked[0] and not game.hud.choosing(), "三选一保护结束后可正常选择")
 	p.set_physics_process(true)
+	_feedback_completed = true
 
 func _menu_checks(game: Node) -> void:
 	game.hud.open_pause()

@@ -125,6 +125,11 @@ func _ready() -> void:
 			check(get_tree().paused, "宝箱赐福暂停战斗")
 			var floor_before: int = game.floor_n
 			game.hud._choice.get_child(0).get_child(0).get_child(1).get_child(0).emit_signal("pressed")
+			check(game.hud.choosing() and get_tree().paused and p.blessings.is_empty(), "宝箱三选一保护期内不误选")
+			# 保护按真实时间计时，暂停战斗时也应到期。
+			while Time.get_ticks_msec() - game.hud._choice_opened_ms < 350:
+				await get_tree().process_frame
+			game.hud._choice.get_child(0).get_child(0).get_child(1).get_child(0).emit_signal("pressed")
 			check(game.floor_n == floor_before and not get_tree().paused and not p.blessings.is_empty(), "宝箱三选一可选且不会换层")
 		else:
 			found_plain = true

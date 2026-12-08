@@ -48,12 +48,15 @@ func _run() -> void:
 	p.aim_dir = Vector2.RIGHT
 	p.cd_primary = 0.0
 	p._use(p.data.primary, true)
+	# 出招同步设置第 0 帧；先记录，再等待，避免无显示设备的粗帧间隔漏采蓄力。
+	var seen := {}
+	seen[v.attack_frames.find(v.body.texture)] = true
+	_check(v.body.texture == v.attack_frames[0], "挥砍从蓄力第 0 帧开始")
 	await _wait(0.02)
 	_check(v.attacking() and v.attack_frames.has(v.body.texture), "出招后显示攻击帧")
 	_check(not v.body.flip_h, "朝右挥砍时不翻转")
 	var tex: Texture2D = v.body.texture
 	_check(is_equal_approx(v.body.offset.y, -tex.get_height() * 0.5), "攻击帧底边对齐脚底")
-	var seen := {}
 	# 无显示设备时三十帧可能不足一次挥剑；按真实时间设上限，仍检查完整帧序列。
 	var deadline := Time.get_ticks_msec() + 2000
 	while Time.get_ticks_msec() < deadline:
