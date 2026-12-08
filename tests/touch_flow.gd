@@ -71,6 +71,14 @@ func _run() -> void:
 	_touch(0, Vector2(220, vs.y - 200), true)
 	await _wait(0.05)
 	_check(GameData.touch_mode and tc.visible, "第一次触摸切换到触屏模式，按钮出现")
+	# 手机浏览器触摸后补发的兼容鼠标移动（真鼠标设备号、跳跃很大）不能把触屏模式关掉
+	var compat := InputEventMouseMotion.new()
+	compat.position = _screen(Vector2(600, 300))
+	compat.global_position = compat.position
+	compat.relative = Vector2(300, -120)
+	Input.parse_input_event(compat)
+	await _wait(0.05)
+	_check(GameData.touch_mode and tc.visible and tc._joy_finger == 0, "触摸后的兼容鼠标事件不关闭触屏、不松开摇杆")
 	# 注入触屏阶段锁定设备模式，避免系统调整窗口产生的桌面鼠标移动打断测试。
 	GameData.set_process_input(false)
 	var has_mouse := false
@@ -313,7 +321,7 @@ func _run() -> void:
 	Fx.vibrate(15)
 	Fx.vibrate(15)
 	_check(Fx.vibration_requests == requests + 1, "同帧多次命中只震一次")
-	await _wait(0.02)
+	Fx._last_hit_frame = -1   # 模拟“下一帧”，不靠真实等待（窗口卡顿时 0.02 秒可能超过 60 毫秒）
 	Fx.vibrate(15)
 	_check(Fx.vibration_requests == requests + 1, "命中震动在六十毫秒内限流")
 

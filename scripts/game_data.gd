@@ -110,13 +110,30 @@ func set_touch_mode(on: bool) -> void:
 			_mouse_events.erase(action)
 	touch_mode_changed.emit(on)
 
+var _last_touch_ms := -100000
+
+func note_touch() -> void:
+	_last_touch_ms = Time.get_ticks_msec()
+
 func _input(e: InputEvent) -> void:
+	if e is InputEventScreenTouch or e is InputEventScreenDrag:
+		note_touch()
 	if e is InputEventScreenTouch and e.pressed and not touch_mode:
 		set_touch_mode(true)
 	elif touch_mode and e is InputEventKey and e.pressed and not e.echo and e.keycode != KEY_BACK:
 		set_touch_mode(false)
-	elif touch_mode and e is InputEventMouseMotion and e.device != InputEvent.DEVICE_ID_EMULATION and e.relative.length() > 6.0:
+	elif touch_mode and e is InputEventMouseMotion and _real_mouse(e as InputEventMouseMotion):
 		set_touch_mode(false)
+
+## 手机浏览器每次触摸后会补发“兼容鼠标事件”（Godot 当成真鼠标），
+## 以前一碰屏幕就被当成换回鼠标，触屏按钮被隐藏、摇杆被松开 → 角色走不动。
+## 手机上永远不因鼠标退出触屏模式；电脑触屏本也要离最后一次触摸 1.5 秒以上才算。
+func _real_mouse(m: InputEventMouseMotion) -> bool:
+	if m.device == InputEvent.DEVICE_ID_EMULATION or m.relative.length() <= 6.0:
+		return false
+	if OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios"):
+		return false
+	return Time.get_ticks_msec() - _last_touch_ms > 1500
 
 ## 安卓返回键 = Esc；切到后台自动暂停（由 HUD 处理）
 func _notification(what: int) -> void:
@@ -187,6 +204,8 @@ func _parse_debug_args() -> void:
 		elif a == "--roomstest":
 			var rt: Node = load("res://tests/rooms_upgrades.gd").new()
 			add_child.call_deferred(rt)
+		elif a == "--jittertest":
+			add_child.call_deferred(load("res://tests/jitter_probe.gd").new())
 		elif a == "--elitetest":
 			var ep: Node = load("res://tests/elite_passive.gd").new()
 			add_child.call_deferred(ep)

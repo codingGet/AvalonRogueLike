@@ -41,6 +41,7 @@ var _dash_hit := false
 var _boss_phase := 0
 var _ring_left := 0
 var _ring_fired := false
+var _sep := Vector2.ZERO   # 平滑后的分离力，避免挤在一起（尤其靠墙）时每帧来回弹
 
 ## 词条只应用一次；分裂子体没有词条，不能继续分裂。
 func apply_elite(affix: String) -> void:
@@ -167,6 +168,9 @@ func _physics_process(dt: float) -> void:
 				_change("chase")
 		"chase":
 			desired = _move_dir(p, d, ai_on)
+			# 已经贴到玩家身上就站住：继续朝圆心挤会每帧翻转方向，看起来在乱跳
+			if kind.ai != "ranged" and d < radius + p.radius + 4.0:
+				desired = Vector2.ZERO
 			match kind.ai:
 				"melee":
 					if d <= melee_reach() and attack_cd <= 0.0:
@@ -232,7 +236,10 @@ func _physics_process(dt: float) -> void:
 		var min_d: float = radius + o.radius + 6.0
 		if dist < min_d and dist > 0.01:
 			sep += v / dist * (min_d - dist) / min_d
-	velocity = (desired * speed + sep * 120.0) * (0.6 if slow_t > 0.0 else 1.0) + knock_vel
+	_sep = _sep.lerp(sep, 1.0 - exp(-6.0 * dt))
+	if desired == Vector2.ZERO and _sep.length() < 0.08:
+		_sep = Vector2.ZERO   # 站着时微小的推挤不动，不然两个怪会互相蹭着抖
+	velocity = (desired * speed + _sep * 120.0) * (0.6 if slow_t > 0.0 else 1.0) + knock_vel
 	knock_vel = knock_vel.lerp(Vector2.ZERO, 1.0 - exp(-10.0 * dt))
 	move_and_slide()
 	visual.set_motion(get_real_velocity())

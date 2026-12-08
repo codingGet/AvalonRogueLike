@@ -260,7 +260,11 @@ func _spawn_enemies(n: int) -> void:
 			count = 2
 		count = enemy_count(count)
 		for i in count:
-			var c: Vector2i = cells[rng.randi_range(0, cells.size() - 1)]
+			# 不放回地抽格子：两只怪生成在同一点时，物理引擎分不开重叠的刚体，
+			# 会把它们挤穿墙，卡在墙里每帧来回弹（“莫名跳动”）
+			if cells.is_empty():
+				cells = gen.room_floor_cells(ri)
+			var c: Vector2i = cells.pop_at(rng.randi_range(0, cells.size() - 1))
 			var enemy := _spawn(_roll_kind(n, rng), cell_center(c), n, rng)
 			if rng.randf() < elite_chance(n):
 				enemy.apply_elite(["狂暴", "护盾", "分裂", "吸血"][rng.randi_range(0, 3)])

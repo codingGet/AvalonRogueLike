@@ -109,6 +109,8 @@ func _process(_dt: float) -> void:
 	queue_redraw()
 
 func _input(e: InputEvent) -> void:
+	if e is InputEventScreenTouch or e is InputEventScreenDrag:
+		GameData.note_touch()   # 触点会被这里吃掉，GameData 自己收不到
 	if e is InputEventScreenTouch and e.pressed and not GameData.touch_mode:
 		GameData.set_touch_mode(true)   # 第一次触摸就要生效，不能等下一次
 	if not visible:
