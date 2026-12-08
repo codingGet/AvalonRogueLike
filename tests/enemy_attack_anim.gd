@@ -154,14 +154,20 @@ func _check_hurt_death(e: Enemy, id: String) -> void:
 	_check(v.has_seq("die"), "%s 有完整死亡序列" % id)
 	if not v.has_seq("die"):
 		return
+	# 动画按游戏时间推进；真实时间等待会受顿帧、Boss 慢镜头和帧调度影响。
+	# 固定步进直接检查 0.12 秒边界，避免把慢镜头误判为动画卡住。
+	v.set_process(false)
 	v.set_motion(Vector2.ZERO)
 	e.take_damage(1, Vector2.ZERO, "")
 	_check(v.body.texture == v.sequences.die[0], "%s 受击显示 die 第 0 帧" % id)
-	await _wait(0.25)   # 受击后仰 0.12 秒，加命中顿帧和逐帧恢复的余量
+	v._animate(0.119)
+	_check(v.body.texture == v.sequences.die[0], "%s 受击后仰保持到 0.12 秒前" % id)
+	v._animate(0.002)
 	_check(not v.sequences.die.has(v.body.texture), "%s 受击后恢复原动画" % id)
 	v.play_attack(0.3, 0.2)
 	e.take_damage(1, Vector2.ZERO, "")
 	_check(v.body.texture == v.attack_frames[0], "%s 受击不打断攻击前摇" % id)
+	v.set_process(true)
 	var alive_before: int = e.game.enemies_alive
 	e.take_damage(e.max_hp, Vector2.ZERO, "")
 	_check(e.dead and not e.is_in_group("enemies") and e.collision_layer == 0 and e.collision_mask == 0 and e.game.enemies_alive == alive_before - 1, "%s 死亡立即移除碰撞和清怪计数" % id)

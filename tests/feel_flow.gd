@@ -46,10 +46,12 @@ func _run() -> void:
 	var hp := e.hp
 	p.deal_hit(e, 10, Vector2.ZERO, "")
 	var critical := Fx.last_hit_duration
-	_check(hp - e.hp == 16 and critical > heavy and heavy > normal, "暴击伤害乘 1.6，普通、重击、暴击顿帧递增")
+	# 亚瑟近距离被动与暴击叠乘，不能把最终伤害写死为无被动时的 16。
+	var crit_damage := int(round(10 * 1.12 * 1.6))
+	_check(hp - e.hp == crit_damage and critical > heavy and heavy > normal, "暴击伤害乘 1.6，普通、重击、暴击顿帧递增")
 	var label_found := false
 	for child in game.level.get_children():
-		if child is Label and child.text == "暴击 16！":
+		if child is Label and child.text == "暴击 %d！" % crit_damage:
 			label_found = child.get_theme_font_size("font_size") == 32 and child.get_theme_color("font_color").g > 0.9
 	_check(label_found, "暴击数字更大、更黄并显示暴击字样")
 	Settings.shake = 0.0
@@ -98,6 +100,16 @@ func _run() -> void:
 	p.request_dash(Vector2.RIGHT)
 	_check(p._dash_t == 0.0 and p.cd_dash == 1.0, "冲刺冷却期间不能取消攻击")
 	p.visual.cancel_attack()
+	# 最慢的高文重斩从起手就请求冲刺，也应在缓冲过期前进入可取消帧。
+	p._dash_t = 0.0
+	p.cd_dash = 0.0
+	p._use(GameData.get_char("gawain").primary, true)
+	p.request_dash(Vector2.RIGHT)
+	for i in 9:
+		p.visual._animate(1.0 / 60.0)
+		p._update_dash_buffer(1.0 / 60.0)
+	_check(p._dash_t > 0.0 and p._dash_buffer == 0.0 and not p.visual.attacking(), "高文重斩起手请求在 0.15 秒缓冲内取消并冲刺")
+	p._dash_t = 0.0
 
 	# 玩家换位后，前摇方向与扇区判定保持锁定。
 	game._spawn("grunt", p.global_position + Vector2(100, 0), 1, rng)

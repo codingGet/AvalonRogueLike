@@ -344,7 +344,8 @@ func _use(w: Dictionary, primary: bool) -> void:
 	if w.type == "arc" or w.type == "thrust":
 		_melee_attack = true
 		visual.face(aim_dir)
-		visual.play_attack(clampf(w.cooldown / (effective_atk_speed() if primary else 1.0) * 0.9, 0.16, 0.34))
+		# 第 2 帧在动作的 45% 处；最长前摇需短于 0.15 秒冲刺缓冲。
+		visual.play_attack(clampf(w.cooldown / (effective_atk_speed() if primary else 1.0) * 0.9, 0.16, 0.32))
 	match w.type:
 		"arc":
 			var rng: float = w.range * range_mult

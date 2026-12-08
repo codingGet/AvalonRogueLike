@@ -192,10 +192,14 @@ func _run() -> void:
 				break
 		target.global_position = p.global_position + off
 		target.set_physics_process(false)
+		# 高文重斩可一击杀死普通敌人；保留目标以观察出招后的瞄准方向。
+		var target_hp: int = target.hp
+		target.hp = 10000
 		p.cd_primary = 0.0
 		p._auto_scan = 0.0
 		await _wait(0.12)
 		_check(p.cd_primary > 0.0 and not Input.is_action_pressed("attack") and p.aim_dir.dot(off.normalized()) > 0.8, "自动攻击：没按攻击键也朝射程内的敌人出招")
+		target.hp = target_hp
 		target.set_physics_process(true)
 	Settings.auto_attack = old_auto
 	Settings.save()
