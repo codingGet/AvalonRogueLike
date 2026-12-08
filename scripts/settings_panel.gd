@@ -34,10 +34,15 @@ func _ready() -> void:
 	sb.content_margin_bottom = 22
 	panel.add_theme_stylebox_override("panel", sb)
 	center.add_child(panel)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(560, 590)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	panel.add_child(scroll)
 
 	var v := VBoxContainer.new()
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.add_theme_constant_override("separation", 8)
-	panel.add_child(v)
+	scroll.add_child(v)
 	var title := Label.new()
 	title.text = "设置"
 	title.add_theme_font_size_override("font_size", 30)
@@ -58,6 +63,28 @@ func _ready() -> void:
 		Settings.reduce_flash = on
 		Sfx.play("click", 0.0))
 	v.add_child(flash)
+	var quality := OptionButton.new()
+	quality.name = "Quality"
+	for text in ["画质：高", "画质：中", "画质：低"]:
+		quality.add_item(text)
+	quality.selected = Settings.quality
+	quality.item_selected.connect(Settings.set_quality)
+	v.add_child(quality)
+	var fps := CheckBox.new()
+	fps.name = "ShowFPS"
+	fps.text = "显示帧率"
+	fps.button_pressed = Settings.show_fps
+	fps.toggled.connect(func(on: bool):
+		Settings.show_fps = on
+		Settings.save())
+	v.add_child(fps)
+	for importing in [false, true]:
+		var transfer := Button.new()
+		transfer.name = "ImportSave" if importing else "ExportSave"
+		transfer.text = "导入存档" if importing else "导出存档"
+		transfer.custom_minimum_size.y = 40
+		transfer.pressed.connect(_save_dialog.bind(importing))
+		v.add_child(transfer)
 
 	var touch_options := VBoxContainer.new()
 	touch_options.name = "TouchOptions"
@@ -168,3 +195,58 @@ func _unhandled_input(e: InputEvent) -> void:
 	if e.is_action_pressed("menu"):
 		get_viewport().set_input_as_handled()
 		close()
+
+## 文本框保留手动复制途径，浏览器拒绝剪贴板权限时仍可备份。
+func _save_dialog(importing: bool) -> void:
+	var dialog := AcceptDialog.new()
+	dialog.title = "导入存档" if importing else "导出存档"
+	dialog.ok_button_text = "关闭"
+	dialog.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(dialog)
+	var contents := VBoxContainer.new()
+	dialog.add_child(contents)
+	var edit := TextEdit.new()
+	edit.name = "SaveCode"
+	edit.custom_minimum_size = Vector2(580, 220)
+	edit.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+	edit.placeholder_text = "在此粘贴完整存档码"
+	contents.add_child(edit)
+	var message := Label.new()
+	message.name = "SaveMessage"
+	message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	message.custom_minimum_size = Vector2(580, 64)
+	contents.add_child(message)
+	var action := Button.new()
+	action.name = "SaveAction"
+	action.text = "校验并导入（覆盖当前设置和局外进度）" if importing else "复制存档码"
+	contents.add_child(action)
+	if importing:
+		action.pressed.connect(func():
+			var error := Settings.import_code(edit.text)
+			message.text = error if error != "" else "存档导入成功，已立即生效"
+			if error == "":
+				_refresh_values())
+	else:
+		edit.text = Settings.export_code()
+		edit.select_all()
+		message.text = "请复制并妥善保存此文本码，可迁移设置和局外进度。"
+		action.pressed.connect(func():
+			if OS.has_feature("web"):
+				JavaScriptBridge.eval("navigator.clipboard.writeText(" + JSON.stringify(edit.text) + ").catch(() => {});")
+				message.text = "已请求复制；若浏览器未授权，请长按或全选文本手动复制。"
+			else:
+				DisplayServer.clipboard_set(edit.text)
+				message.text = "存档码已复制")
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered()
+
+func _refresh_values() -> void:
+	for key in _rows:
+		_rows[key].set_value_no_signal(Settings.get(key))
+		(_rows[key].get_parent().get_child(2) as Label).text = "%d%%" % int(round(float(Settings.get(key)) * 100))
+	(find_child("Quality", true, false) as OptionButton).selected = Settings.quality
+	(find_child("ShowFPS", true, false) as CheckBox).set_pressed_no_signal(Settings.show_fps)
+	(find_child("ReduceFlash", true, false) as CheckBox).set_pressed_no_signal(Settings.reduce_flash)
+	for key in ["vibration", "left_handed"]:
+		(find_child(key, true, false) as CheckBox).set_pressed_no_signal(Settings.get(key))

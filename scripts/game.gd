@@ -101,6 +101,10 @@ func _ready() -> void:
 		player.hp = player.max_hp
 	start_floor(1)
 	_apply_shader_toggle()
+	Settings.quality_changed.connect(_apply_shader_toggle)
+	var tutorial := TutorialGuide.new()
+	hud.add_child(tutorial)
+	tutorial.setup(self)
 	Sfx.play_music("dungeon")
 	hud.flash_message("第 1 层 · 卡美洛地下金库", 2.2)
 
@@ -455,7 +459,7 @@ func restart_run() -> void:
 	get_tree().reload_current_scene()
 
 func _apply_shader_toggle() -> void:
-	var on: bool = GameData.toggles.shader
+	var on: bool = GameData.toggles.shader and Settings.quality != 2
 	_post.visible = on
 	_canvas_mod.visible = on
 	for l in get_tree().get_nodes_in_group("fancy_light"):

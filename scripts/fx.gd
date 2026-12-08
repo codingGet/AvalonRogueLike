@@ -125,7 +125,7 @@ func burst(parent: Node, pos: Vector2, color: Color, count: int, speed: float) -
 	var p := CPUParticles2D.new()
 	p.one_shot = true
 	p.emitting = false
-	p.amount = count
+	p.amount = maxi(1, int(round(count * Settings.particle_ratio())))
 	p.lifetime = 0.45
 	p.explosiveness = 1.0
 	p.spread = 180.0

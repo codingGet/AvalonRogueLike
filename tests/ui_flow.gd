@@ -2,7 +2,7 @@ extends Node
 ## UI 流程测试（在游戏场景里跑）：
 ##   godot --path . res://scenes/game.tscn -- --char=arthur --seed=42 --uitest
 ## 暂停 → 设置改值 → 存盘 → 读盘 → 震屏/闪光开关生效 → 方位音效 → 放弃本局（含取消）→ 选人界面的设置按钮。
-## 会备份并恢复玩家原有的 settings.cfg。
+## 备份并恢复隔离的 settings_test.cfg，不读写玩家设置。
 
 var _fails: Array[String] = []
 var _backup := ""
@@ -27,6 +27,7 @@ func _run() -> void:
 	var game := get_tree().current_scene
 	var hud = game.hud
 	print("UITEST start")
+	_test_portability(game)
 
 	# 1. 暂停
 	var ev := InputEventAction.new()
@@ -45,6 +46,24 @@ func _run() -> void:
 	var panel = hud.settings_panel()
 	_check(panel.find_child("SeedEdit", true, false) == null, "暂停菜单里的设置不显示种子输入")
 	_check(panel != null and not hud._pause.visible, "设置面板打开，暂停菜单隐藏")
+	Settings.music = 0.333
+	(panel.find_child("ExportSave", true, false) as Button).emit_signal("pressed")
+	var exported := panel.find_child("SaveCode", true, false) as TextEdit
+	var exported_code := exported.text
+	_check(exported_code == Settings.export_code(), "导出按钮显示可复制存档码")
+	var export_dialog := exported.get_parent().get_parent() as AcceptDialog
+	export_dialog.queue_free()
+	await _wait(0.05)
+	(panel.find_child("ImportSave", true, false) as Button).emit_signal("pressed")
+	var imported := panel.find_child("SaveCode", true, false) as TextEdit
+	imported.text = "坏码"
+	(panel.find_child("SaveAction", true, false) as Button).emit_signal("pressed")
+	_check((panel.find_child("SaveMessage", true, false) as Label).text.contains("格式"), "导入面板显示中文错误")
+	imported.text = exported_code
+	(panel.find_child("SaveAction", true, false) as Button).emit_signal("pressed")
+	_check((panel.find_child("SaveMessage", true, false) as Label).text.contains("成功"), "导入按钮校验成功并应用")
+	_check(is_equal_approx(Settings.music, 0.333), "刷新滑条不改变导入的精确数值")
+	(imported.get_parent().get_parent() as AcceptDialog).queue_free()
 	panel.set_value("music", 0.3)
 	panel.set_value("sfx", 0.0)
 	panel.set_value("shake", 0.0)
@@ -147,10 +166,110 @@ func _run() -> void:
 	else:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(Settings.PATH))
 	var defaults: Node = load("res://scripts/settings.gd").new()
-	for k in ["master", "music", "sfx", "shake", "reduce_flash", "auto_attack", "vibration", "button_size", "button_opacity", "left_handed"]:
+	for k in Settings.KEYS:
 		Settings.set(k, defaults.get(k))
 	defaults.free()
 	Settings.load_settings()
 	Settings.apply()
 	print("UITEST end: %s fails=%s" % ["PASS" if _fails.is_empty() else "FAIL", str(_fails)])
 	Sfx.quit_clean(0 if _fails.is_empty() else 1)
+
+## 存档、画质与首局引导均使用独立文件，最后还原内存与测试文件。
+func _test_portability(game: Node) -> void:
+	var original_path: String = Progress.path
+	var isolated := "user://progress_ui_portability_test.cfg"
+	var existed := FileAccess.file_exists(isolated)
+	var backup := FileAccess.get_file_as_bytes(isolated) if existed else PackedByteArray()
+	var original := Progress.snapshot()
+	var settings_code := Settings.export_code()
+	Progress.path = isolated
+	Progress.shards = 137
+	Progress.tutorial_done = false
+	Progress.talents = {"body": 2}
+	Progress.archive = {"enemies": {"grunt": 12}, "blessings": {"fire": true}, "wins": {"arthur": 2}, "achievements": {"kill": true}, "daily": {"20261208": {"floor": 2, "kills": 12, "time": 37.5}}}
+	Settings.set_quality(1)
+	Settings.show_fps = true
+	var code := Settings.export_code()
+	var snapshot := Progress.snapshot()
+	Progress.shards = 0
+	Settings.music = 0.99
+	Settings.set_quality(2)
+	var import_error := Settings.import_code(code)
+	_check(import_error == "" and JSON.stringify(Progress.snapshot()) == JSON.stringify(snapshot) and Settings.quality == 1 and Settings.show_fps, "存档码往返一致并立即应用设置")
+	game.hud._process(0.0)
+	_check(game.hud._fps.visible, "帧率开关即时显示 HUD")
+	Settings.show_fps = false
+	game.hud._process(0.0)
+	_check(not game.hud._fps.visible, "帧率开关即时隐藏 HUD")
+	var unchanged := Settings.export_code()
+	_check(Settings.import_code("坏码") != "" and Settings.export_code() == unchanged, "坏码被拒且存档不变")
+	var parts := code.split(".")
+	parts[2] = "错误校验"
+	_check(Settings.import_code(".".join(parts)) != "" and Settings.export_code() == unchanged, "校验失败被拒且存档不变")
+	Settings.set_quality(2)
+	_check(not game._post.visible and game.player.visual.body.material == null and not game.player.get_node("Light").visible, "低画质关闭后处理、精灵 shader 与光源")
+	Fx.burst(game.level, game.player.position, Color.WHITE, 20, 100)
+	_check(game.level.get_child(game.level.get_child_count() - 1).amount == 10, "低画质粒子减半")
+	Settings.set_quality(1)
+	Fx.burst(game.level, game.player.position, Color.WHITE, 20, 100)
+	_check(game._post.visible and game.player.visual.body.material != null and game.level.get_child(game.level.get_child_count() - 1).amount == 15, "中画质恢复描边且粒子为四分之三")
+	Settings.set_quality(0)
+	Settings.load_settings()
+	_check(Settings.quality == 0 and Settings.particle_ratio() == 1.0, "高画质持久化并恢复全部粒子")
+	var guide := TutorialGuide.new()
+	game.hud.add_child(guide)
+	guide.setup(game, true)
+	_check(guide.visible and guide.step == 0, "首次开局出现移动引导")
+	game.player.position += Vector2(40, 0)
+	guide._process(0.1)
+	_check(guide.step == 1, "实际移动进入攻击引导")
+	game.player._use(game.player.data.primary, true)
+	guide._process(0.1)
+	_check(guide.step == 2, "实际攻击进入冲刺引导")
+	game.player._dash_t = 0.1
+	guide._process(0.1)
+	game.player._dash_t = 0.0
+	_check(Progress.tutorial_done and not guide.visible, "完成键鼠引导")
+	Progress.load_progress()
+	var second := TutorialGuide.new()
+	game.hud.add_child(second)
+	second.setup(game, true)
+	_check(not second.visible, "完成状态存盘后不再出现")
+	Progress.tutorial_done = false
+	GameData.set_touch_mode(true)
+	var touch_guide := TutorialGuide.new()
+	game.hud.add_child(touch_guide)
+	touch_guide.setup(game, true)
+	for i in 3:
+		touch_guide.advance()
+	_check(touch_guide.visible and touch_guide.step == 3, "触屏增加双击冲刺教学")
+	game.hud.touch.double_dashes += 1
+	game.player._dash_t = 0.1
+	touch_guide._process(0.1)
+	game.player._dash_t = 0.0
+	_check(touch_guide.step == 4, "双击冲刺后进入自动攻击教学")
+	Settings.auto_attack = not Settings.auto_attack
+	touch_guide._process(0.1)
+	_check(Progress.tutorial_done and not touch_guide.visible, "切换自动攻击完成触屏教学")
+	GameData.set_touch_mode(false)
+	Progress.tutorial_done = false
+	var skipped := TutorialGuide.new()
+	game.hud.add_child(skipped)
+	skipped.setup(game, true)
+	(skipped.get_child(1) as Button).emit_signal("pressed")
+	Progress.load_progress()
+	var after_skip := TutorialGuide.new()
+	game.hud.add_child(after_skip)
+	after_skip.setup(game, true)
+	_check(not after_skip.visible and Progress.tutorial_done, "点击跳过后持久化且不再出现")
+	for node in [guide, second, touch_guide, skipped, after_skip]:
+		node.queue_free()
+	Settings.import_code(settings_code)
+	Progress.path = original_path
+	Progress.restore_snapshot(original)
+	if existed:
+		var file := FileAccess.open(isolated, FileAccess.WRITE)
+		file.store_buffer(backup)
+		file.close()
+	else:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(isolated))

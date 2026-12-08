@@ -18,6 +18,7 @@ const TALENTS := {
 const TALENT_COSTS := [40, 80, 120]
 var path := "user://progress.cfg"
 var shards := 0
+var tutorial_done := false
 var unlocked: Array = DEFAULT_CHARACTERS.duplicate()
 var talents := {}
 var best_floor := 0
@@ -49,6 +50,7 @@ func _ready() -> void:
 		load_progress()
 
 func load_progress() -> void:
+	tutorial_done = false
 	shards = 0
 	unlocked = DEFAULT_CHARACTERS.duplicate()
 	talents = {}
@@ -58,6 +60,7 @@ func load_progress() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(path) != OK:
 		return
+	tutorial_done = bool(cfg.get_value("progress", "tutorial_done", false))
 	for section in archive:
 		archive[section] = cfg.get_value("archive", section, {})
 	shards = maxi(0, int(cfg.get_value("progress", "shards", 0)))
@@ -72,6 +75,7 @@ func load_progress() -> void:
 
 func save() -> void:
 	var cfg := ConfigFile.new()
+	cfg.set_value("progress", "tutorial_done", tutorial_done)
 	for section in archive:
 		cfg.set_value("archive", section, archive[section])
 	cfg.set_value("progress", "shards", shards)
@@ -181,3 +185,72 @@ func record_daily(date: int, reached: int, kills: int, seconds: float) -> bool:
 func daily_best(date: int) -> String:
 	var best: Dictionary = archive.daily.get(str(date), {})
 	return "暂无成绩" if best.is_empty() else "第 %d 层 · %d 击杀 · %d 秒" % [best.floor, best.kills, int(best.time)]
+
+## 可迁移的局外进度，不包含正在进行的一局。
+func snapshot() -> Dictionary:
+	return {"shards": shards, "unlocked": unlocked.duplicate(), "talents": talents.duplicate(true), "best_floor": best_floor, "victories": victories, "archive": archive.duplicate(true), "tutorial_done": tutorial_done}
+
+func valid_snapshot(value: Dictionary) -> bool:
+	for key in ["shards", "victories", "best_floor"]:
+		if not (value.get(key) is float or value.get(key) is int):
+			return false
+		if not is_finite(float(value[key])) or value[key] < 0 or value[key] > 2147483647 or float(value[key]) != floorf(float(value[key])):
+			return false
+	if value.best_floor > 3 or not value.get("tutorial_done") is bool or not value.get("unlocked") is Array or not value.get("talents") is Dictionary or not value.get("archive") is Dictionary:
+		return false
+	for id in DEFAULT_CHARACTERS:
+		if id not in value.unlocked:
+			return false
+	for id in value.unlocked:
+		if id not in DEFAULT_CHARACTERS and not PRICES.has(id):
+			return false
+	if value.unlocked.size() != value.unlocked.reduce(func(seen: Dictionary, id):
+		seen[id] = true
+		return seen, {}).size() or value.archive.size() != 5:
+		return false
+	for id in value.talents:
+		if not TALENTS.has(id) or not (value.talents[id] is float or value.talents[id] is int):
+			return false
+		if not is_finite(float(value.talents[id])) or value.talents[id] < 0 or value.talents[id] > 3 or float(value.talents[id]) != floorf(float(value.talents[id])):
+			return false
+	for section in archive:
+		if not value.archive.get(section) is Dictionary:
+			return false
+		for id in value.archive[section]:
+			var item = value.archive[section][id]
+			match section:
+				"enemies", "wins":
+					if not (item is float or item is int) or not is_finite(float(item)) or item < 0 or item > 2147483647 or float(item) != floorf(float(item)):
+						return false
+					if section == "wins" and id not in DEFAULT_CHARACTERS and not PRICES.has(id):
+						return false
+				"achievements":
+					if not ACHIEVEMENTS.has(id) or not item is bool:
+						return false
+				"blessings":
+					if not item is bool:
+						return false
+				"daily":
+					if not item is Dictionary:
+						return false
+					for field in ["floor", "kills", "time"]:
+						if not (item.get(field) is float or item.get(field) is int) or not is_finite(float(item[field])) or item[field] < 0:
+							return false
+	return true
+
+func restore_snapshot(value: Dictionary) -> void:
+	for key in ["shards", "best_floor", "victories"]:
+		set(key, int(value[key]))
+	unlocked = value.unlocked.duplicate()
+	talents = value.talents.duplicate(true)
+	for id in talents:
+		talents[id] = int(talents[id])
+	archive = value.archive.duplicate(true)
+	for section in ["enemies", "wins"]:
+		for id in archive[section]:
+			archive[section][id] = int(archive[section][id])
+	for date in archive.daily:
+		for field in ["floor", "kills"]:
+			archive.daily[date][field] = int(archive.daily[date][field])
+	tutorial_done = value.tutorial_done
+	changed.emit()

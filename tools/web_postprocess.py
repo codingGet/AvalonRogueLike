@@ -1,64 +1,155 @@
-"""网页版导出后处理：把 index.wasm 拆成两个 .wasm 文件（单个托管文件上限 32 MiB），
-并在 index.html 里注入一段 fetch 拦截，加载时再拼回完整的 index.wasm。
+"""Web 导出后处理：二进制分片、中文流式进度，不修改引擎模板。
 用法：python tools/web_postprocess.py build/web
 """
+import json
 import pathlib
+import re
 import sys
 
-out = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "build/web")
-wasm = out / "index.wasm"
-data = wasm.read_bytes()
-half = len(data) // 2
-(out / "index.w1.wasm").write_bytes(data[:half])
-(out / "index.w2.wasm").write_bytes(data[half:])
-wasm.unlink()
-# 托管只收常见文件类型：.pck 转成 base64 文本（.txt），加载时解码回二进制
-import base64
-pck = out / "index.pck"
-(out / "index.pck.txt").write_bytes(base64.b64encode(pck.read_bytes()))
-pck.unlink()
-
-SHIM = """<script>
-{
-  // index.wasm 被拆成两半托管、index.pck 存成 base64 文本；引擎请求时还原成原文件
-  const parts = ['index.w1.wasm', 'index.w2.wasm'];
-  const realFetch = window.fetch.bind(window);
-  window.fetch = function (u, o) {
-    const s = String((u && u.url) || u);
-    if (/(^|\\/)index\\.pck(\\?|$)/.test(s)) {
-      return realFetch('index.pck.txt').then((r) => {
-        if (!r.ok) throw new Error('无法加载 index.pck.txt（' + r.status + '）');
-        return r.text();
-      }).then((t) => {
-        const bin = atob(t.trim());
-        const all = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) all[i] = bin.charCodeAt(i);
-        return new Response(all, {status: 200, headers: {
-          'Content-Type': 'application/octet-stream', 'Content-Length': String(all.byteLength)}});
-      });
-    }
-    if (!/(^|\\/)index\\.wasm(\\?|$)/.test(s)) return realFetch(u, o);
-    return Promise.all(parts.map((p) => realFetch(p).then((r) => {
-      if (!r.ok) throw new Error('无法加载 ' + p + '（' + r.status + '）');
-      return r.arrayBuffer();
-    }))).then(([a, b]) => {
-      const all = new Uint8Array(a.byteLength + b.byteLength);
-      all.set(new Uint8Array(a), 0);
-      all.set(new Uint8Array(b), a.byteLength);
-      return new Response(all, {status: 200, headers: {
-        'Content-Type': 'application/wasm', 'Content-Length': String(all.byteLength)}});
-    });
-  };
-}
-</script>
-"""
 META = ('<meta name="claude:search" content="A browser build of Avalon: Neon Dungeon, a top-down '
         'action roguelike with a cyberpunk Arthurian look. Pick a knight, fight through procedurally '
         'generated neon dungeon floors and a boss, choosing upgrades between rooms. Plays with keyboard '
         'and mouse or with on-screen touch controls on phones and tablets.">\n')
 
-html = (out / "index.html").read_text(encoding="utf-8")
-html = html.replace("</title>", "</title>\n" + META, 1)
-html = html.replace('<script src="index.js"></script>', SHIM + '<script src="index.js"></script>', 1)
-(out / "index.html").write_text(html, encoding="utf-8")
-print("split", len(data), "->", half, len(data) - half)
+# gzip 由 GitHub Pages 按 .wasm/.js 响应协商；浏览器读取的流是解压后的字节。
+SHIM = r"""
+<!-- avalon-web-loader -->
+<style>
+#status { background: #030a16; }
+#status-splash { opacity: .16; }
+#status-progress { visibility: hidden; }
+#neon-loader { position: absolute; inset: 0; display: flex; flex-direction: column;
+  justify-content: center; align-items: center; color: #8cfaff; font: 18px system-ui;
+  background: #030a16ee; gap: 20px; }
+#neon-loader progress { width: min(76vw, 560px); height: 14px; accent-color: #22e6ef; }
+#neon-loader small { color: #8faaba; }
+</style>
+<script>
+(() => {
+  const files = __MANIFEST__;
+  const total = Object.values(files).flat().reduce((n, p) => n + p.size, 0);
+  const loaded = new Map();
+  const active = new Set();
+  const finished = new Set();
+  const status = document.getElementById('status');
+  const box = document.createElement('div');
+  box.id = 'neon-loader';
+  box.innerHTML = '<strong>正在连接卡美洛</strong><span></span><progress max="1" value="0"></progress><small>加载完成后即可进入地牢</small>';
+  status.appendChild(box);
+  const label = box.querySelector('span');
+  const bar = box.querySelector('progress');
+  let failed = false;
+  function paint() {
+    if (failed) return;
+    const bytes = [...loaded.values()].reduce((a, b) => a + b, 0);
+    const stage = active.has('index.pck') ? '下载游戏数据' :
+      active.has('index.wasm') || !finished.has('index.wasm') ? '下载引擎' : '启动中';
+    label.textContent = stage + ' · ' + (bytes / 1048576).toFixed(2) +
+      ' MB / ' + (total / 1048576).toFixed(2) + ' MB';
+    bar.value = bytes / total;
+  }
+  paint();
+  const realFetch = window.fetch.bind(window);
+  const pending = new Map();
+  async function readPart(part) {
+    const response = await realFetch(part.name);
+    if (!response.ok) throw new Error('无法下载 ' + part.name + '（' + response.status + '）');
+    const chunks = [];
+    let size = 0;
+    if (response.body) {
+      const reader = response.body.getReader();
+      for (;;) {
+        const {done, value} = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        size += value.byteLength;
+        loaded.set(part.name, size);
+        paint();
+      }
+    } else {
+      const value = new Uint8Array(await response.arrayBuffer());
+      chunks.push(value);
+      size = value.byteLength;
+      loaded.set(part.name, size);
+    }
+    if (size !== part.size) throw new Error('下载不完整，请刷新重试：' + part.name);
+    const data = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) { data.set(chunk, offset); offset += chunk.byteLength; }
+    return data;
+  }
+  async function join(name) {
+    active.add(name);
+    paint();
+    try {
+      const chunks = await Promise.all(files[name].map(readPart));
+      const all = new Uint8Array(chunks.reduce((n, p) => n + p.byteLength, 0));
+      let offset = 0;
+      for (const chunk of chunks) { all.set(chunk, offset); offset += chunk.byteLength; }
+      finished.add(name);
+      return all;
+    } catch (error) {
+      failed = true;
+      label.textContent = '加载失败：' + error.message;
+      box.querySelector('small').textContent = '请检查网络后刷新页面重试';
+      throw error;
+    } finally { active.delete(name); paint(); }
+  }
+  window.fetch = function(input, options) {
+    const name = new URL((input && input.url) || String(input), document.baseURI).pathname.split('/').pop();
+    if (!files[name]) return realFetch(input, options);
+    if (!pending.has(name)) pending.set(name, join(name));
+    return pending.get(name).then(data => new Response(data, {status: 200, headers: {
+      'Content-Type': name.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream',
+      'Content-Length': String(data.byteLength)
+    }}));
+  };
+  // 默认模板的错误也要露出；进入游戏时 status 本身会被隐藏。
+  new MutationObserver(() => {
+    if (document.getElementById('status-notice').style.display === 'block') box.style.display = 'none';
+  }).observe(document.getElementById('status-notice'), {attributes: true});
+})();
+</script>
+"""
+
+
+def main():
+    out = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "build/web")
+    html_path = out / "index.html"
+    html = html_path.read_text(encoding="utf-8")
+    marker = '<script src="index.js"></script>'
+    if marker not in html:
+        raise SystemExit("未找到 Godot 加载入口，请先重新导出 Web")
+    if '<!-- avalon-web-loader -->' in html:
+        raise SystemExit("已后处理，请先重新导出 Web")
+    manifest = {}
+    # wasm 仍为两个 .wasm，保留 Pages 的 gzip；pck 使用 <= 8 MiB 的 .bin 分片。
+    for name, extension, chunk_size in [
+        ("index.wasm", "wasm", 0),
+        ("index.pck", "bin", 8 * 1024 * 1024),
+    ]:
+        data = (out / name).read_bytes()
+        size = (len(data) + 1) // 2 if chunk_size == 0 else chunk_size
+        parts = []
+        for i, offset in enumerate(range(0, len(data), size), 1):
+            part_name = "index.%s%d.%s" % ("w" if extension == "wasm" else "p", i, extension)
+            part = data[offset:offset + size]
+            (out / part_name).write_bytes(part)
+            parts.append({"name": part_name, "size": len(part)})
+        manifest[name] = parts
+    injected = SHIM.replace("__MANIFEST__", json.dumps(manifest))
+    html = html.replace("</title>", "</title>\n" + META, 1)
+    html_path.write_text(html.replace(marker, injected + marker, 1), encoding="utf-8", newline="\n")
+    # 只清理本工具生成的旧分片与原始包，避免发布两套数据。
+    keep = {p["name"] for parts in manifest.values() for p in parts}
+    for path in out.iterdir():
+        if path.name in {"index.wasm", "index.pck", "index.pck.txt"} or (
+            re.fullmatch(r"index\.[wp]\d+\.(wasm|bin)", path.name) and path.name not in keep
+        ):
+            path.unlink()
+    core = sum(p["size"] for parts in manifest.values() for p in parts)
+    print(json.dumps({"files": manifest, "core_bytes": core, "core_mib": round(core / 1048576, 2)}, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

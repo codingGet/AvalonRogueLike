@@ -20,6 +20,7 @@ var _confirm: Control    # “确定放弃本局？”那一行
 var _settings: Control   # 从暂停菜单打开的设置面板
 var touch: TouchControls  # 手机 / 平板触屏操作层
 var _help: Label
+var _fps: Label
 
 func setup(g: Node) -> void:
 	game = g
@@ -79,6 +80,9 @@ func setup(g: Node) -> void:
 	touch = TouchControls.new()
 	add_child(touch)
 	touch.setup(game)
+	_fps = _label("", 16, GameData.GOOD)
+	_fps.position = Vector2(16, 180)
+	add_child(_fps)
 
 func _box(border: Color, bg: Color, w := 2) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
@@ -105,6 +109,8 @@ func flash_message(t: String, dur := 1.6) -> void:
 	_msg.modulate.a = 1.0
 
 func _process(dt: float) -> void:
+	_fps.visible = Settings.show_fps
+	_fps.text = "帧率：%d" % Engine.get_frames_per_second()
 	_achievement_t -= dt
 	if _achievement_t <= 0:
 		_achievement.text = "" if _achievement_queue.is_empty() else _achievement_queue.pop_front()
@@ -126,7 +132,7 @@ func _process(dt: float) -> void:
 	_toggles.visible = not GameData.touch_mode
 	var t := GameData.toggles
 	_toggles.text = "F1 A* 寻路 AI：%s\nF2 动作手感：%s\nF3 冷月光影：%s\nF5 显示寻路线：%s\nF6 声音：%s" % [
-		_on(t.ai), _on(t.feel), _on(t.shader), _on(t.debug_path), _on(not Sfx.muted)]
+		_on(t.ai), _on(t.feel), _on(t.shader and Settings.quality != 2), _on(t.debug_path), _on(not Sfx.muted)]
 
 func _on(v: bool) -> String:
 	return "开" if v else "关"

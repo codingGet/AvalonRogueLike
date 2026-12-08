@@ -33,6 +33,7 @@ var _move := Vector2.ZERO
 var _last_move := Vector2.ZERO   # 最近一次非零的摇杆方向（双击冲刺用）
 var _joy_down_ms := 0
 var _last_tap_ms := -100000
+var double_dashes := 0
 var _dash_req_ms := -100000
 var dash_dir := Vector2.ZERO     # 触屏冲刺请求带的方向；零 = 交给角色（移动方向或瞄准方向）
 var _slid_in_dash := {}          # finger -> 是否已经滑进冲刺键（进去时触发一次）
@@ -118,6 +119,7 @@ func _touch(t: InputEventScreenTouch) -> void:
 		elif (pos.x > size.x * 0.5 if Settings.left_handed else pos.x < size.x * 0.5) and _joy_finger < 0:
 			var now := Time.get_ticks_msec()
 			if now - _last_tap_ms <= DOUBLE_TAP_MS:
+				double_dashes += 1
 				request_dash(_last_move)   # 双击：朝刚才走的方向冲
 				_last_tap_ms = -100000
 			_joy_down_ms = now

@@ -61,7 +61,23 @@ godot --headless --path . --export-release "Web" build/web/index.html
 python tools/web_postprocess.py build/web
 ```
 
-后处理把 `index.wasm` 拆成两半、`index.pck` 转成 base64 文本（托管平台单文件 ≤32 MiB、不收 .pck），并在 `index.html` 注入加载时还原的代码。网页没有系统中文字体，所以内置了按游戏用字裁剪的 `assets/fonts/ui_cjk.otf`（Noto Sans SC 思源黑体，OFL）；新增中文文本后要重新裁剪字体，否则新字会显示成方块：
+后处理把 `index.wasm` 拆成两个 .wasm 文件、`index.pck` 拆成每片不超过 8 MiB 的 `index.p1.bin` 等二进制文件，不再使用 base64 文本。GitHub Pages 可直接提供 .bin，同时继续对 .wasm / .js 自动 gzip；注入代码逐段读取下载流、拼回引擎请求的原始二进制。重新发布前先重新导出，再运行一次后处理；工具清理旧分片和 `index.pck.txt`，不会改引擎模板。
+
+加载页采用深色背景和青色进度条，显示「下载引擎 / 下载游戏数据 / 启动中」及已下载 MB / 总 MB；失败时显示中文重试提示。这里 MB 按 1024² 字节计，进度统计 HTTP 自动解压后的引擎与游戏数据字节，实际网络流量会因 Pages gzip、浏览器缓存而更小。
+
+2026-12-08 同版本资源对比（旧预设另行导出基线，避免把旧构建缺少的素材算作优化收益）：
+
+| 下载内容 | 改前：旧资源规则 + base64 | 改后：排除开发资源 + 二进制 |
+|---|---:|---:|
+| 引擎 wasm（未计 HTTP gzip） | 39,514,754 字节 | 39,514,754 字节 |
+| 游戏数据 | 26,836,892 字节 | 20,053,408 字节 |
+| 引擎 + 游戏数据总下载量 | 66,351,646 字节（63.28 MiB） | 59,568,162 字节（56.81 MiB） |
+
+合计减少 6,783,484 字节（6.47 MiB，10.22%）。原始 pck 从 20,127,668 减至 20,053,408 字节，排除了 tests 与开发目录；其余收益来自移除 base64 膨胀。包含 JS、HTML、图标等的最终目录总量为 59,907,433 字节（57.13 MiB）；本地模拟 .wasm/.js gzip 后约 28.95 MiB，Pages 的实际压缩比与缓存命中另计。
+
+本次 Web release 导出成功。环境没有 Python，未直接运行 Python 后处理命令；已用临时 Node 等价分片程序执行同一段注入脚本，并通过本地 HTTP 的 gzip 流、逐字节拼接、请求去重、完整进度和失败提示检查。当前 `build/web` 已有可提供服务的分片产物；浏览器访问宿主不可用，尚未进行网页画面验收。可在有 Python 的环境重新执行上述两条命令，然后用 `python -m http.server 8000 --directory build/web` 打开 `http://localhost:8000/`。
+
+网页没有系统中文字体，所以内置了按游戏用字裁剪的 `assets/fonts/ui_cjk.otf`（Noto Sans SC 思源黑体，OFL）；新增中文文本后要重新裁剪字体，否则新字会显示成方块：
 
 ```
 pyftsubset NotoSansSC-Regular.otf --text-file=chars.txt --output-file=assets/fonts/ui_cjk.otf --layout-features='*'
@@ -73,6 +89,14 @@ pyftsubset NotoSansSC-Regular.otf --text-file=chars.txt --output-file=assets/fon
 
 选人界面右侧的「设置」按钮或暂停菜单 → 设置：总音量 / 音乐 / 音效、震屏强度（0 = 不震）、减少闪光
 （受击闪白降为淡色调，照顾光敏玩家）。改动即时生效，关闭面板时保存到 `user://settings.cfg`。
+
+「画质」可选高 / 中 / 低，手机网页首次默认中，桌面默认高；选择立即生效并保存。高档保留全部效果，中档保留描边和冷月光影、粒子为 75%；低档关闭冷月后处理、精灵霓虹描边 shader 与光源，粒子减半。F3 可独立关闭冷月光影，但不能越过低画质限制。「显示帧率」默认关闭，开启后在 HUD 左上角显示。
+
+「导出存档」生成可复制的文本码（JSON → DEFLATE → base64，带 AVALON1 版本、解压长度与 SHA-256 校验），包含所有设置及局外碎片、角色、天赋、图鉴、每日成绩、引导状态，不含正在进行的一局。网页通过 JavaScriptBridge 请求复制到剪贴板，桌面直接复制；浏览器拒绝时可全选文本手动复制。「导入存档」粘贴文本码并点击校验导入，覆盖设置与局外进度并立即生效；格式、版本、校验和数据类型错误会提示中文原因且不修改存档。网页首次打开时提示浏览器本地存档的备份方式。
+
+首局第一层从出生点开始显示新手引导：移动 → 攻击 → 冲刺，完成相应动作后进入下一步，可点击「跳过引导」。键鼠显示 WASD / 鼠标左键 / 空格；触屏显示摇杆 / 攻击键 / 冲刺键，并增加双击冲刺与自动攻击开关教学。完成或跳过状态写入 `progress.cfg`，以后不再出现；各自动测试跳过引导。设置面板可滚动，触屏选项展开后仍能访问底部按钮。
+
+`tests/ui_flow.gd` 新增存档码往返（含图鉴与每日成绩）、坏码拒绝、实际导入导出按钮、画质与帧率、两种输入引导和完成/跳过持久化检查。设置使用隔离的 `settings_test.cfg`，引导测试另用 `progress_ui_portability_test.cfg` 并备份恢复；不读写玩家真实存档。
 
 ## 一局的结构
 
@@ -217,7 +241,7 @@ python -I tools/gen_audio.py assets/audio
 & "<Godot_console.exe>" --headless --path . res://scenes/game.tscn -- --char=arthur --seed=42 --autotest
 # 局外成长：结算、解锁与天赋扣费/持久化、开局属性、换层回血、两种分辨率的按钮边界与存档隔离
 & "<Godot_console.exe>" --headless --path . res://scenes/main_menu.tscn -- --char=arthur --seed=42 --metatest
-# 暂停菜单 / 设置存读盘 / 震屏与闪光开关 / 方位音效 / 放弃本局（22 项）
+# 暂停菜单 / 存档码与坏码 / 画质与帧率 / 新手引导 / 方位音效 / 放弃本局
 & "<Godot_console.exe>" --headless --path . res://scenes/game.tscn -- --char=arthur --seed=42 --uitest
 # 触屏：注入真实触摸事件测摇杆、多指、手动/自动瞄准、按钮、暂停、结算（可加 --resolution 2340x1080 / 2048x1536）
 & "<Godot_console.exe>" --path . res://scenes/game.tscn -- --char=arthur --seed=42 --touchtest

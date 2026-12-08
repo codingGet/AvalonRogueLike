@@ -64,6 +64,7 @@ func setup(sprite_path: String, portrait_id: String, c: Color, h: float) -> void
 	_body_y = body.position.y
 	add_child(body)
 	refresh_glow()
+	Settings.quality_changed.connect(refresh_glow)
 
 ## 缺任何一帧就不启用该序列。
 func _load_frames(sprite_path: String, seq_name: String) -> Array[Texture2D]:
@@ -81,6 +82,7 @@ func has_seq(seq_name: String) -> bool:
 
 func refresh_glow() -> void:
 	if mat:
+		body.material = null if Settings.quality == 2 else mat
 		mat.set_shader_parameter("glow", 1.0 if GameData.toggles.shader else 0.0)
 
 func set_pulse(v: float) -> void:
