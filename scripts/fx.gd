@@ -4,6 +4,26 @@ extends Node
 
 var camera: Camera2D = null
 var _hit_stop_id := 0
+var vibration_requests := 0
+var last_vibration_ms := 0
+var _last_hit_ms := -100000
+var _last_hit_frame := -1
+
+## 手机震动独立于震屏；记录通过设置门控的请求，供测试读取。
+func vibrate(ms: int, amplitude := 1.0) -> void:
+	if not GameData.touch_mode or not Settings.vibration:
+		return
+	if ms == 15:
+		var now := Time.get_ticks_msec()
+		var frame := Engine.get_physics_frames()
+		if frame == _last_hit_frame or now - _last_hit_ms < 60:
+			return
+		_last_hit_ms = now
+		_last_hit_frame = frame
+	vibration_requests += 1
+	last_vibration_ms = ms
+	if DisplayServer.get_name() != "headless":
+		Input.vibrate_handheld(ms, amplitude)
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS

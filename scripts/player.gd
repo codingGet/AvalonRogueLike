@@ -122,6 +122,7 @@ func _physics_process(dt: float) -> void:
 		cd_dash = DASH_CD
 		invuln = maxf(invuln, DASH_TIME + 0.06)
 		Sfx.play("dash", 0.1)
+		Fx.vibrate(10, 0.35)
 		Fx.burst(get_parent(), global_position, color, 8, 160.0)
 
 	if _dash_t > 0.0:
@@ -287,6 +288,7 @@ func take_damage(amount: int, knock: Vector2, cause: String) -> void:
 	if dead or invuln > 0.0:
 		return
 	hp -= amount
+	Fx.vibrate(40, 0.7)
 	invuln = 0.55
 	knock_vel += knock * 0.8
 	visual.hit_flash()
@@ -297,6 +299,7 @@ func take_damage(amount: int, knock: Vector2, cause: String) -> void:
 	if hp <= 0:
 		hp = 0
 		dead = true
+		Fx.vibrate(80)
 		visual.modulate = Color(1, 1, 1, 0.35)
 		Fx.burst(get_parent(), global_position, color, 40, 360.0)
 		died.emit(cause)

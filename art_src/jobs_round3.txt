@@ -1,0 +1,15 @@
+die-grunt|art_src/raw/mon-grunt.png
+die-assassin|art_src/raw/char-assassin.png
+die-morgana|art_src/raw/char-morgana.png
+die-lancelot_evil|art_src/raw/char-lancelot_evil.png
+die-mordred|art_src/raw/char-mordred.png
+die-drone|art_src/raw/mon-drone.png
+atk-merlin|art_src/raw/char-merlin.png
+atk-guinevere|art_src/raw/char-guinevere.png
+atk-oberon|art_src/raw/char-oberon.png
+charge-mordred|art_src/raw/char-mordred.png
+ring-mordred|art_src/raw/char-mordred.png
+rage-mordred|art_src/raw/char-mordred.png
+charge-lancelot_evil|art_src/raw/char-lancelot_evil.png
+ring-lancelot_evil|art_src/raw/char-lancelot_evil.png
+rage-lancelot_evil|art_src/raw/char-lancelot_evil.png

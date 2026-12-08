@@ -48,6 +48,14 @@ func _run() -> void:
 	panel.set_value("music", 0.3)
 	panel.set_value("sfx", 0.0)
 	panel.set_value("shake", 0.0)
+	_check(not panel.find_child("TouchOptions", true, false).visible, "键鼠模式隐藏触屏设置")
+	GameData.set_touch_mode(true)
+	_check(panel.find_child("TouchOptions", true, false).visible, "触屏模式显示触屏设置")
+	panel.set_value("button_size", 1.4)
+	panel.set_value("button_opacity", 0.3)
+	(panel.find_child("vibration", true, false) as CheckBox).button_pressed = false
+	(panel.find_child("left_handed", true, false) as CheckBox).button_pressed = true
+	GameData.set_touch_mode(false)
 	(panel.find_child("ReduceFlash", true, false) as CheckBox).button_pressed = true
 	var mi := AudioServer.get_bus_index("Music")
 	_check(is_equal_approx(AudioServer.get_bus_volume_db(mi), linear_to_db(0.3) + Sfx.MUSIC_DB), "音乐滑条改动 Music 总线音量")
@@ -61,8 +69,14 @@ func _run() -> void:
 	_check(c.load(Settings.PATH) == OK, "settings.cfg 已写入")
 	_check(is_equal_approx(c.get_value("audio", "music", -1.0), 0.3) and c.get_value("feel", "reduce_flash", false) == true, "存盘内容正确")
 	# 读盘
+	_check(c.get_value("touch", "vibration", true) == false and c.get_value("touch", "left_handed", false) == true and is_equal_approx(c.get_value("touch", "button_size", 0.0), 1.4) and is_equal_approx(c.get_value("touch", "button_opacity", 0.0), 0.3), "四项触屏设置写入配置")
+	Settings.vibration = true
+	Settings.left_handed = false
+	Settings.button_size = 1.0
+	Settings.button_opacity = 1.0
 	Settings.music = 0.9
 	Settings.load_settings()
+	_check(not Settings.vibration and Settings.left_handed and is_equal_approx(Settings.button_size, 1.4) and is_equal_approx(Settings.button_opacity, 0.3), "四项触屏设置重新读回")
 	_check(is_equal_approx(Settings.music, 0.3) and Settings.shake == 0.0, "重新读盘恢复设置")
 
 	# 3. 震屏强度 0 不加创伤；减少闪光峰值 0.3
@@ -133,7 +147,7 @@ func _run() -> void:
 	else:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(Settings.PATH))
 	var defaults: Node = load("res://scripts/settings.gd").new()
-	for k in ["master", "music", "sfx", "shake", "reduce_flash"]:
+	for k in ["master", "music", "sfx", "shake", "reduce_flash", "auto_attack", "vibration", "button_size", "button_opacity", "left_handed"]:
 		Settings.set(k, defaults.get(k))
 	defaults.free()
 	Settings.load_settings()

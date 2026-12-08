@@ -7,6 +7,8 @@
       一张图里多个角色：抠绿 → 按连通区域切开 → 按“从上到下、从左到右”顺序命名
   python -I tools/process_sprites.py tile  <in.png> <out.png> [--size 512]
       地面/墙面贴图：取中心正方形，做四边交叉融合让它可以无缝平铺
+  python -I tools/process_sprites.py attack <strip.png> <idle.png> <out_prefix> 4 [scale] [--suffix atk|die|charge|ring|rage] [--ref-frame k]
+      4 帧动作条：按站立图的像素比例缩放，脚和地面线对齐站立图，输出 <out_prefix>_<suffix>_0..3.png
 """
 from __future__ import annotations
 
@@ -155,6 +157,16 @@ def make_tile(im: Image.Image, size: int) -> Image.Image:
 
 def main(argv: list[str]) -> None:
     size = 256
+    suffix = "atk"
+    ref_frame = -1
+    if "--suffix" in argv:
+        i = argv.index("--suffix")
+        suffix = argv[i + 1]
+        argv = argv[:i] + argv[i + 2:]
+    if "--ref-frame" in argv:
+        i = argv.index("--ref-frame")
+        ref_frame = int(argv[i + 1])
+        argv = argv[:i] + argv[i + 2:]
     if "--size" in argv:
         i = argv.index("--size")
         size = int(argv[i + 1])
@@ -227,7 +239,8 @@ def main(argv: list[str]) -> None:
             c = im.crop(b)
             crops.append(c.crop(mask_bbox(c)))
         # 身体高度：取各帧里最矮的那一帧（举剑的帧会比身体高）
-        body_h = min(c.height for c in crops)
+        # --ref-frame k：用第 k 帧当身高参考（受击/倒地序列里最矮的是躺下那帧，不能拿来比）
+        body_h = crops[ref_frame].height if ref_frame >= 0 else min(c.height for c in crops)
         scale = idle_h / body_h * (float(argv[5]) if len(argv) > 5 else 1.0)
         cw, ch = size * 5 // 2, size * 3 // 2
         prefix.parent.mkdir(parents=True, exist_ok=True)
@@ -240,7 +253,7 @@ def main(argv: list[str]) -> None:
             canvas.alpha_composite(c, (max(0, x), max(0, y)))
             if x < 0 or y < 0 or x + c.width > cw:
                 print("  warning: frame", i, "clipped", (x, y, c.size))
-            out = f"{prefix}_atk_{i}.png"
+            out = f"{prefix}_{suffix}_{i}.png"
             canvas.save(out)
             print("saved", out)
     elif mode == "grid":

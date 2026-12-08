@@ -36,7 +36,7 @@ func _ready() -> void:
 	center.add_child(panel)
 
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 14)
+	v.add_theme_constant_override("separation", 8)
 	panel.add_child(v)
 	var title := Label.new()
 	title.text = "设置"
@@ -58,6 +58,22 @@ func _ready() -> void:
 		Settings.reduce_flash = on
 		Sfx.play("click", 0.0))
 	v.add_child(flash)
+
+	var touch_options := VBoxContainer.new()
+	touch_options.name = "TouchOptions"
+	touch_options.visible = GameData.touch_mode
+	v.add_child(touch_options)
+	GameData.touch_mode_changed.connect(func(on: bool): touch_options.visible = on)
+	for option in [["vibration", "震动"], ["left_handed", "左手模式"]]:
+		var check := CheckBox.new()
+		check.name = option[0]
+		check.text = option[1]
+		check.button_pressed = Settings.get(option[0])
+		check.add_theme_font_size_override("font_size", 18)
+		check.toggled.connect(_set_touch_toggle.bind(option[0]))
+		touch_options.add_child(check)
+	_slider_row(touch_options, "button_size", "按钮大小", Settings.button_size, 0.8, 1.4)
+	_slider_row(touch_options, "button_opacity", "按钮透明度", Settings.button_opacity, 0.3, 1.0)
 
 	if show_seed:
 		var h := HBoxContainer.new()
@@ -88,7 +104,7 @@ func _ready() -> void:
 	back.pressed.connect(close)
 	v.add_child(back)
 
-func _slider_row(parent: Control, key: String, label: String, value: float) -> void:
+func _slider_row(parent: Control, key: String, label: String, value: float, minimum := 0.0, maximum := 1.0) -> void:
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 12)
 	parent.add_child(h)
@@ -99,8 +115,8 @@ func _slider_row(parent: Control, key: String, label: String, value: float) -> v
 	h.add_child(l)
 	var s := HSlider.new()
 	s.name = "Slider_" + key
-	s.min_value = 0.0
-	s.max_value = 1.0
+	s.min_value = minimum
+	s.max_value = maximum
 	s.step = 0.05
 	s.value = value
 	s.custom_minimum_size = Vector2(260, 24)
@@ -119,6 +135,8 @@ func _slider_row(parent: Control, key: String, label: String, value: float) -> v
 ## 改一项设置并立即生效（测试也走这里）
 func set_value(key: String, x: float) -> void:
 	match key:
+		"button_size": Settings.button_size = clampf(x, 0.8, 1.4)
+		"button_opacity": Settings.button_opacity = clampf(x, 0.3, 1.0)
 		"master": Settings.master = x
 		"music": Settings.music = x
 		"sfx":
@@ -130,6 +148,10 @@ func set_value(key: String, x: float) -> void:
 	Settings.apply()
 	if _rows.has(key) and not is_equal_approx(_rows[key].value, x):
 		_rows[key].set_value_no_signal(x)
+
+func _set_touch_toggle(on: bool, key: String) -> void:
+	Settings.set(key, on)
+	Sfx.play("click", 0.0)
 
 ## 同一个种子永远生成同一套地牢；空或非数字 = 每局随机
 func set_seed(t: String) -> void:

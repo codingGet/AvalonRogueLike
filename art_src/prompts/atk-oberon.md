@@ -1,0 +1,7 @@
+ROLE/PURPOSE: 4-frame animation sprite strip for a spellcaster hero of a top-down action roguelike game.
+SUBJECT: the exact same character as the attached reference sprite ¡ª identical design, face, colors, materials, weapon and proportions. Do not redesign anything.
+ANIMATION: a crossbow shot: (1) DRAW: crossbow lowered and pulled back to the hip, cranking the string; (2) AIM: crossbow raised to the shoulder, aiming right, red bolt glowing; (3) FIRE: crossbow recoiling up, a red muzzle flash at the front as the bolt is released to the right; (4) RECOVER: crossbow lowered back to a ready stance. The arms and weapon clearly change position in every frame.
+VIEW: same top-down three-quarter overhead camera as the reference, character facing the RIGHT side of the screen, full body in every frame, feet on the same ground line in every frame.
+STYLE LOCK: identical painterly rendering, thin dark outline, neon emissive lines and level of detail as the reference. Everything drawn crisply (no motion blur).
+TECHNICAL OUTPUT: wide 2:1 canvas, exactly 4 figures in one horizontal row, same scale and same ground line, evenly spaced with very wide empty gaps so no figure, weapon or effect touches another figure or the canvas edge; each figure including weapon and effects kept entirely inside its own quarter. Background ONE flat solid pure chroma-key green (#00FF00), uniform, no floor, no cast shadow, no glow on the background.
+EXCLUDE: text, numbers, frame borders, grid lines, extra characters, blood, gore, motion blur, cropped parts, green colored effects.

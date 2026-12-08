@@ -23,6 +23,7 @@ var aiming_skill := false
 
 # 每个按钮：中心（相对右下角 / 右上角）、半径、对应动作、标签
 var _buttons := {}
+var draw_alpha := 1.0   # 按钮、文字和摇杆共用的透明度倍率
 var _joy_finger := -1
 var _joy_base := Vector2.ZERO
 var _joy_knob := Vector2.ZERO
@@ -53,6 +54,9 @@ func _on_mode(on: bool) -> void:
 ## 按钮布局随屏幕比例变化（手机 19.5:9 更宽，平板 4:3 更高）
 func _layout() -> void:
 	var s := size
+	var k: float = Settings.button_size
+	draw_alpha = Settings.button_opacity
+	self_modulate.a = draw_alpha
 	var c := GameData.faction_color(GameData.selected_id)
 	var p = game.player if game else null
 	var skill_name: String = p.data.secondary.name if is_instance_valid(p) else "技能"
@@ -65,6 +69,14 @@ func _layout() -> void:
 		"pause": {"pos": Vector2(s.x - 54, 54), "r": 34.0, "action": "", "label": "Ⅱ", "col": Color(0.8, 0.9, 1.0)},
 		"auto": {"pos": Vector2(s.x - 140, 54), "r": 36.0, "action": "", "label": "自动", "col": Color(0.55, 1.0, 0.6)},
 	}
+	# 从各自的屏幕边缘缩放距离，保留圆间空隙。
+	for id in _buttons:
+		var b: Dictionary = _buttons[id]
+		b.r *= k
+		var offset := Vector2(s.x - b.pos.x, b.pos.y if id in ["pause", "auto"] else s.y - b.pos.y) * k
+		b.pos = Vector2(s.x - offset.x, offset.y if id in ["pause", "auto"] else s.y - offset.y)
+		if Settings.left_handed and id not in ["pause", "auto"]:
+			b.pos.x = s.x - b.pos.x
 
 func active() -> bool:
 	if not visible or game == null or game.over:
@@ -101,7 +113,7 @@ func _touch(t: InputEventScreenTouch) -> void:
 		if hit != "":
 			_press_button(t.index, hit, pos)
 			get_viewport().set_input_as_handled()
-		elif pos.x < size.x * 0.5 and _joy_finger < 0:
+		elif (pos.x > size.x * 0.5 if Settings.left_handed else pos.x < size.x * 0.5) and _joy_finger < 0:
 			var now := Time.get_ticks_msec()
 			if now - _last_tap_ms <= DOUBLE_TAP_MS:
 				request_dash(_last_move)   # 双击：朝刚才走的方向冲
@@ -231,7 +243,7 @@ func _draw() -> void:
 	var show_controls := active()
 	# 摇杆：没按时在左下角画一个淡淡的提示位置
 	if show_controls:
-		var base := _joy_base if _joy_finger >= 0 else Vector2(170, size.y - 170)
+		var base := _joy_base if _joy_finger >= 0 else Vector2(size.x - 170 if Settings.left_handed else 170, size.y - 170)
 		var knob := _joy_knob if _joy_finger >= 0 else base
 		var a := 0.55 if _joy_finger >= 0 else 0.22
 		draw_circle(base, JOY_RADIUS, Color(0.02, 0.05, 0.1, a * 0.7))

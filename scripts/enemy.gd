@@ -272,6 +272,7 @@ func take_damage(amount: int, knock: Vector2, tier: String) -> void:
 	if dead:
 		return
 	hp -= amount
+	Fx.vibrate(15, 0.45)
 	aware = true
 	last_seen = game.player.global_position
 	knock_vel += knock * (0.25 if is_boss else 1.0)
@@ -286,6 +287,8 @@ func take_damage(amount: int, knock: Vector2, tier: String) -> void:
 		_die()
 
 func _die() -> void:
+	if is_boss:
+		Fx.vibrate(120)
 	dead = true
 	remove_from_group("enemies")
 	collision_layer = 0

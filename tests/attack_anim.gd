@@ -48,7 +48,9 @@ func _run() -> void:
 	var tex: Texture2D = v.body.texture
 	_check(is_equal_approx(v.body.offset.y, -tex.get_height() * 0.5), "攻击帧底边对齐脚底")
 	var seen := {}
-	for i in 30:
+	# 无显示设备时三十帧可能不足一次挥剑；按真实时间设上限，仍检查完整帧序列。
+	var deadline := Time.get_ticks_msec() + 2000
+	while Time.get_ticks_msec() < deadline:
 		seen[v.attack_frames.find(v.body.texture)] = true
 		if shot != "" and v.body.texture == v.attack_frames[2] and not seen.has("shot"):
 			seen["shot"] = true

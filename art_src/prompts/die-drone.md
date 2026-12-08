@@ -1,0 +1,7 @@
+ROLE/PURPOSE: 4-frame animation sprite strip for a hovering combat drone enemy of a top-down action roguelike game.
+SUBJECT: the exact same character as the attached reference sprite ¡ª identical design, face, colors, materials, weapon and proportions. Do not redesign anything.
+ANIMATION: getting hit and destroyed, 4 frames left to right: (1) HURT: drone jolts backward to the left, tilted, white-red sparks bursting from its shell; (2) DAMAGED: rotors sputtering, cracks in the shell with smoke, eye flickering; (3) FALLING: drone dropping and tumbling sideways, one rotor arm broken off; (4) WRECKED: smashed drone lying on the ground in pieces, eye dark, thin smoke. No green.
+VIEW: same top-down three-quarter overhead camera as the reference, whole drone visible in every frame.
+STYLE LOCK: identical painterly rendering, thin dark outline, neon emissive lines and level of detail as the reference. Everything drawn crisply (no motion blur).
+TECHNICAL OUTPUT: wide 2:1 canvas, exactly 4 figures in one horizontal row, same scale and same ground line, evenly spaced with very wide empty gaps so no figure, weapon or effect touches another figure or the canvas edge; each figure including weapon and effects kept entirely inside its own quarter. Background ONE flat solid pure chroma-key green (#00FF00), uniform, no floor, no cast shadow, no glow on the background.
+EXCLUDE: text, numbers, frame borders, grid lines, extra characters, blood, gore, motion blur, cropped parts, green colored effects.

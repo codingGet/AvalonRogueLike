@@ -39,6 +39,13 @@ func _run() -> void:
 	var hud = game.hud
 	var tc: TouchControls = hud.touch
 	var p = game.player
+	var saved_touch := {}
+	for key in ["vibration", "button_size", "button_opacity", "left_handed", "auto_attack"]:
+		saved_touch[key] = Settings.get(key)
+	Settings.button_size = 1.0
+	Settings.button_opacity = 1.0
+	Settings.left_handed = false
+	Settings.auto_attack = false
 	p.invuln = 999.0
 	hud.auto_pause = false   # 窗口模式跑测试时窗口可能没焦点，别让游戏自动暂停
 	if get_tree().paused:
@@ -193,6 +200,62 @@ func _run() -> void:
 	Settings.auto_attack = old_auto
 	Settings.save()
 
+	# 自定义：镜像、透明度和三种屏幕比例下的最大按钮。
+	Settings.left_handed = true
+	Settings.button_opacity = 0.3
+	tc._layout()
+	_check(tc._buttons.attack.pos.x < vs.x * 0.5 and tc._buttons.attack.pos.y > vs.y * 0.5, "左手模式攻击键在左下")
+	_check(is_equal_approx(tc.draw_alpha, 0.3) and is_equal_approx(tc.self_modulate.a, 0.3), "透明度倍率用于实际绘制")
+	_touch(8, Vector2(vs.x * 0.75, vs.y * 0.5), true)
+	await _wait(0.02)
+	_check(tc._joy_finger == 8, "左手模式右半屏生成摇杆")
+	_touch(8, Vector2(vs.x * 0.75, vs.y * 0.5), false)
+	_touch(8, Vector2(vs.x * 0.25, vs.y * 0.3), true)
+	await _wait(0.02)
+	_check(tc._joy_finger == -1, "左手模式左半屏不生成摇杆")
+	_touch(8, Vector2(vs.x * 0.25, vs.y * 0.3), false)
+	var original_size := tc.size
+	Settings.button_size = 1.4
+	for screen in [Vector2(1280, 720), Vector2(2340, 1080), Vector2(2048, 1536)]:
+		tc.size = screen
+		for left in [false, true]:
+			Settings.left_handed = left
+			tc._layout()
+			var fits := true
+			var separate := true
+			var ids := tc._buttons.keys()
+			for i in range(ids.size()):
+				var b: Dictionary = tc._buttons[ids[i]]
+				fits = fits and b.pos.x >= b.r and b.pos.y >= b.r and b.pos.x + b.r <= screen.x and b.pos.y + b.r <= screen.y
+				for j in range(i + 1, ids.size()):
+					var other: Dictionary = tc._buttons[ids[j]]
+					separate = separate and b.pos.distance_to(other.pos) >= b.r + other.r
+			_check(fits and separate, "最大按钮完整且互不重叠 %s 左手=%s" % [screen, left])
+	tc.size = original_size
+	Settings.button_size = 1.0
+	Settings.left_handed = false
+	tc._layout()
+	Settings.vibration = true
+	var requests: int = Fx.vibration_requests
+	Fx.vibrate(40)
+	_check(Fx.vibration_requests == requests + 1 and Fx.last_vibration_ms == 40, "触屏且开关开启时请求震动")
+	Settings.vibration = false
+	Fx.vibrate(80)
+	_check(Fx.vibration_requests == requests + 1, "关闭震动后忽略请求")
+	Settings.vibration = true
+	GameData.set_touch_mode(false)
+	Fx.vibrate(80)
+	_check(Fx.vibration_requests == requests + 1, "键鼠模式忽略震动")
+	GameData.set_touch_mode(true)
+	await _wait(0.07)
+	requests = Fx.vibration_requests
+	Fx.vibrate(15)
+	Fx.vibrate(15)
+	_check(Fx.vibration_requests == requests + 1, "同帧多次命中只震一次")
+	await _wait(0.02)
+	Fx.vibrate(15)
+	_check(Fx.vibration_requests == requests + 1, "命中震动在六十毫秒内限流")
+
 	# 6. 暂停键 → 暂停菜单；菜单打开时按钮隐藏，触摸不驱动角色
 	_touch(3, tc._buttons["pause"].pos, true)
 	_touch(3, tc._buttons["pause"].pos, false)
@@ -237,5 +300,8 @@ func _run() -> void:
 	var g2 := get_tree().current_scene
 	_check(g2 != game and g2.has_method("start_floor") and GameData.touch_mode and g2.hud.touch.visible, "再来一局：新场景仍保持触屏模式")
 
+	for key in saved_touch:
+		Settings.set(key, saved_touch[key])
+	Settings.save()
 	print("TOUCHTEST end: %s fails=%s" % ["PASS" if _fails.is_empty() else "FAIL", str(_fails)])
 	Sfx.quit_clean(0 if _fails.is_empty() else 1)

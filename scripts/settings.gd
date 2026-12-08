@@ -9,6 +9,10 @@ var music := 0.7
 var sfx := 0.9
 var shake := 1.0          # 0 = 完全不震屏
 var reduce_flash := false  # 受击闪白改为淡淡的色调，不再整块变白
+var vibration := true
+var button_size := 1.0
+var button_opacity := 1.0
+var left_handed := false
 var auto_attack := false   # 触屏：有敌人进入射程就自动出主武器，右手只管冲刺和技能
 
 func _ready() -> void:
@@ -26,6 +30,10 @@ func load_settings() -> void:
 	shake = clampf(c.get_value("feel", "shake", shake), 0.0, 1.0)
 	reduce_flash = bool(c.get_value("feel", "reduce_flash", reduce_flash))
 	auto_attack = bool(c.get_value("touch", "auto_attack", auto_attack))
+	vibration = bool(c.get_value("touch", "vibration", vibration))
+	button_size = clampf(c.get_value("touch", "button_size", button_size), 0.8, 1.4)
+	button_opacity = clampf(c.get_value("touch", "button_opacity", button_opacity), 0.3, 1.0)
+	left_handed = bool(c.get_value("touch", "left_handed", left_handed))
 
 func save() -> void:
 	var c := ConfigFile.new()
@@ -35,6 +43,8 @@ func save() -> void:
 	c.set_value("feel", "shake", shake)
 	c.set_value("feel", "reduce_flash", reduce_flash)
 	c.set_value("touch", "auto_attack", auto_attack)
+	for key in ["vibration", "button_size", "button_opacity", "left_handed"]:
+		c.set_value("touch", key, get(key))
 	c.save(PATH)
 
 func apply() -> void:
