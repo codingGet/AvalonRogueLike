@@ -4,11 +4,18 @@ extends Control
 ##   左半屏任意位置按下 → 浮动摇杆（在手指落点出现），控制移动
 ##   右下大按钮 = 主武器：按住连发；按住后拖动 = 手动瞄准，不拖 = 自动瞄准最近的敌人
 ##   技能按钮同样可以拖动瞄准；冲刺、锁定是点按；右上角是暂停
+## 移动中同时攻击 + 冲刺（两只拇指就够）：
+##   · 左手：在左半屏「点一下再按住」（双击）= 朝摇杆方向冲刺，第二下直接接着当摇杆用
+##   · 右手：按住攻击键滑到冲刺键上 = 冲刺，手指不离开，攻击不中断
+##   · 右上「自动」开关：有敌人在射程内自动出主武器，右手空出来只管冲刺 / 技能
 ## 只把手指状态翻译成已有的输入动作（Input.action_press），角色代码不需要知道输入来自哪里。
 
 const JOY_RADIUS := 92.0
 const JOY_DEAD := 0.18
 const AIM_DEAD := 22.0          # 按钮上拖动超过这个距离（像素）才算手动瞄准
+const TAP_MAX_MS := 220         # 双击冲刺：第一下按住不超过这么久才算“点”
+const DOUBLE_TAP_MS := 300      # 两下之间的最长间隔
+const DASH_BUFFER_MS := 150     # 冲刺请求保留这么久：冷却差一点结束时按下也不会丢
 
 var game: Node
 var aim := Vector2.ZERO          # 手动瞄准方向；为零表示交给自动瞄准
@@ -22,6 +29,12 @@ var _joy_knob := Vector2.ZERO
 var _btn_finger := {}            # finger index -> button id
 var _btn_start := {}             # button id -> 起始触点
 var _move := Vector2.ZERO
+var _last_move := Vector2.ZERO   # 最近一次非零的摇杆方向（双击冲刺用）
+var _joy_down_ms := 0
+var _last_tap_ms := -100000
+var _dash_req_ms := -100000
+var dash_dir := Vector2.ZERO     # 触屏冲刺请求带的方向；零 = 交给角色（移动方向或瞄准方向）
+var _slid_in_dash := {}          # finger -> 是否已经滑进冲刺键（进去时触发一次）
 
 func setup(g: Node) -> void:
 	game = g
@@ -50,6 +63,7 @@ func _layout() -> void:
 		"dash": {"pos": Vector2(s.x - 108, s.y - 318), "r": 50.0, "action": "dash", "label": "冲刺", "col": Color(0.75, 0.85, 1.0)},
 		"lock": {"pos": Vector2(s.x - 268, s.y - 248), "r": 40.0, "action": "lock_target", "label": "锁定", "col": Color(1.0, 0.9, 0.35)},
 		"pause": {"pos": Vector2(s.x - 54, 54), "r": 34.0, "action": "", "label": "Ⅱ", "col": Color(0.8, 0.9, 1.0)},
+		"auto": {"pos": Vector2(s.x - 140, 54), "r": 36.0, "action": "", "label": "自动", "col": Color(0.55, 1.0, 0.6)},
 	}
 
 func active() -> bool:
@@ -88,6 +102,11 @@ func _touch(t: InputEventScreenTouch) -> void:
 			_press_button(t.index, hit, pos)
 			get_viewport().set_input_as_handled()
 		elif pos.x < size.x * 0.5 and _joy_finger < 0:
+			var now := Time.get_ticks_msec()
+			if now - _last_tap_ms <= DOUBLE_TAP_MS:
+				request_dash(_last_move)   # 双击：朝刚才走的方向冲
+				_last_tap_ms = -100000
+			_joy_down_ms = now
 			_joy_finger = t.index
 			_joy_base = pos
 			_joy_knob = pos
@@ -95,6 +114,9 @@ func _touch(t: InputEventScreenTouch) -> void:
 			get_viewport().set_input_as_handled()
 	else:
 		if t.index == _joy_finger:
+			var now2 := Time.get_ticks_msec()
+			if now2 - _joy_down_ms <= TAP_MAX_MS:
+				_last_tap_ms = now2
 			_joy_finger = -1
 			_set_move(Vector2.ZERO)
 		elif _btn_finger.has(t.index):
@@ -114,7 +136,15 @@ func _drag(d: InputEventScreenDrag) -> void:
 		get_viewport().set_input_as_handled()
 	elif _btn_finger.has(d.index):
 		var id: String = _btn_finger[d.index]
-		if id == "attack" or id == "skill":
+		# 按住攻击 / 技能滑到冲刺键上：冲刺一次，手指不离开，攻击继续
+		var in_dash: bool = (id == "attack" or id == "skill") and pos.distance_to(_buttons["dash"].pos) <= _buttons["dash"].r * 1.25
+		if in_dash:
+			if not _slid_in_dash.get(d.index, false):
+				_slid_in_dash[d.index] = true
+				aim = Vector2.ZERO   # 滑过去的路径不当作瞄准方向，冲刺时交还自动瞄准
+				request_dash(Vector2.ZERO)
+		elif id == "attack" or id == "skill":
+			_slid_in_dash[d.index] = false
 			var v2: Vector2 = pos - _btn_start[id]
 			aim = v2.normalized() if v2.length() > AIM_DEAD else Vector2.ZERO
 			aiming_skill = id == "skill"
@@ -137,6 +167,12 @@ func _press_button(finger: int, id: String, pos: Vector2) -> void:
 		game.hud.open_pause()
 		release_all()
 		return
+	if id == "auto":
+		Settings.auto_attack = not Settings.auto_attack
+		Settings.save()
+		game.hud.flash_message("自动攻击：" + ("开" if Settings.auto_attack else "关"), 1.2)
+		Sfx.play("click", 0.0)
+		return
 	_btn_finger[finger] = id
 	_btn_start[id] = pos
 	if id == "attack" or id == "skill":
@@ -146,6 +182,7 @@ func _press_button(finger: int, id: String, pos: Vector2) -> void:
 func _release_button(finger: int) -> void:
 	var id: String = _btn_finger[finger]
 	_btn_finger.erase(finger)
+	_slid_in_dash.erase(finger)
 	if _buttons.has(id) and _buttons[id].action != "":
 		Input.action_release(_buttons[id].action)
 	if id == "attack" or id == "skill":
@@ -153,6 +190,8 @@ func _release_button(finger: int) -> void:
 
 func _set_move(v: Vector2) -> void:
 	_move = v
+	if v != Vector2.ZERO:
+		_last_move = v.normalized()
 	# 用动作强度表达摇杆幅度，Input.get_vector 会自动得到模拟量
 	for pair in [["move_left", -v.x], ["move_right", v.x], ["move_up", -v.y], ["move_down", v.y]]:
 		if pair[1] > 0.0:
@@ -169,7 +208,20 @@ func release_all() -> void:
 	aim = Vector2.ZERO
 
 func holding(id: String) -> bool:
+	if id == "auto":
+		return Settings.auto_attack
 	return _btn_finger.values().has(id)
+
+## 触屏的冲刺请求（双击摇杆 / 攻击键滑到冲刺键）；角色冷却好了才来取，请求保留 DASH_BUFFER_MS
+func request_dash(dir: Vector2) -> void:
+	_dash_req_ms = Time.get_ticks_msec()
+	dash_dir = dir
+
+func take_dash() -> bool:
+	if Time.get_ticks_msec() - _dash_req_ms > DASH_BUFFER_MS:
+		return false
+	_dash_req_ms = -100000
+	return true
 
 func _draw() -> void:
 	if not visible or game == null:
@@ -192,7 +244,7 @@ func _draw() -> void:
 	for id in _buttons:
 		if not show_controls and id != "pause":
 			continue
-		if id == "pause" and (game.over or game.hud.is_paused_menu() or game.hud.choosing()):
+		if (id == "pause" or id == "auto") and (game.over or game.hud.is_paused_menu() or game.hud.choosing()):
 			continue
 		var b: Dictionary = _buttons[id]
 		var col: Color = b.col

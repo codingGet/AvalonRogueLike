@@ -66,6 +66,21 @@ func _change(s: String) -> void:
 	state = s
 	state_t = 0.0
 	visual.pulse = 1.0 if s in ["windup", "charge_windup"] else 0.0
+	# 攻击动作：蓄力期间停在举起武器的那一帧，前摇结束时挥出
+	match s:
+		"windup":
+			visual.play_attack(0.34 if is_boss else 0.26, windup_time())
+		"charge_windup":
+			visual.play_attack(dash_time(), charge_time())
+
+func windup_time() -> float:
+	return 0.6 if is_boss else (0.32 if kind.ai == "ranged" else 0.38)
+
+func charge_time() -> float:
+	return 0.7 if is_boss else 0.55
+
+func dash_time() -> float:
+	return 0.5 if is_boss else 0.3
 
 func _physics_process(dt: float) -> void:
 	if dead:
@@ -104,13 +119,12 @@ func _physics_process(dt: float) -> void:
 				"boss":
 					_boss_think(p, d)
 		"windup":
-			var wind: float = 0.6 if is_boss else (0.32 if kind.ai == "ranged" else 0.38)
-			if state_t >= wind:
+			if state_t >= windup_time():
 				_strike(p, d)
 				attack_cd = kind.get("cooldown", 1.0)
 				_change("recover")
 		"charge_windup":
-			if state_t >= (0.7 if is_boss else 0.55):
+			if state_t >= charge_time():
 				_dash_hit = false
 				_change("dash")
 		"dash":
@@ -118,12 +132,13 @@ func _physics_process(dt: float) -> void:
 			if not _dash_hit and global_position.distance_to(p.global_position) < radius + p.radius + 8.0:
 				_dash_hit = true
 				p.take_damage(int(kind.dmg * (1.4 if is_boss else 1.0)), tele_dir * 420.0, kind.name)
-			if state_t >= (0.5 if is_boss else 0.3) or get_slide_collision_count() > 0 and state_t > 0.1:
+			if state_t >= dash_time() or get_slide_collision_count() > 0 and state_t > 0.1:
 				attack_cd = kind.get("cooldown", 1.0) + (0.5 if is_boss else 1.2)
 				_change("recover")
 		"ring":
 			if state_t >= 0.45 and _ring_left > 0:
 				_fire_ring(14 if _boss_phase == 0 else 20, state_t * 3.0)
+				visual.play_attack(0.3)
 				_ring_left -= 1
 				state_t = 0.0
 			elif _ring_left <= 0 and state_t > 0.5:
@@ -296,7 +311,7 @@ func _draw() -> void:
 		draw_rect(Rect2(-w * 0.5, y, w * hp / float(max_hp), 4), color)
 	# 预警
 	if state == "charge_windup":
-		var k := clampf(state_t / (0.7 if is_boss else 0.55), 0.0, 1.0)
+		var k := clampf(state_t / charge_time(), 0.0, 1.0)
 		var n := tele_dir.orthogonal() * radius
 		var far := tele_dir * (360.0 if is_boss else 260.0)
 		draw_colored_polygon(PackedVector2Array([n, n + far, -n + far, -n]), Color(1, 0.1, 0.2, 0.12 + 0.25 * k))

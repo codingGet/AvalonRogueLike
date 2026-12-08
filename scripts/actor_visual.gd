@@ -16,6 +16,7 @@ var walk_frames: Array[Texture2D] = []   # Codex 画的 4 帧走路序列（*_wa
 var attack_frames: Array[Texture2D] = [] # Codex 画的 4 帧近战攻击（*_atk_0..3.png）：蓄力、挥出、送出、收招
 var _atk_t := 0.0
 var _atk_dur := 0.0
+var _atk_hold := 0.0                      # 敌人蓄力：先停在第 0 帧这么久，再播挥出/送出/收招
 var hover := false                        # 无人机这类没有腿的：上下浮动代替走路
 var _move_speed := 0.0
 var _anim_t := 0.0
@@ -96,10 +97,15 @@ func _animate(dt: float) -> void:
 	if attacking():
 		_atk_t += dt
 		# 蓄力帧短、挥出和送出帧占大头，最后收招
-		var k := _atk_t / _atk_dur
-		var f := 0 if k < 0.18 else (1 if k < 0.45 else (2 if k < 0.78 else 3))
+		var f := 0
+		if _atk_hold > 0.0:
+			var k2 := (_atk_t - _atk_hold) / _atk_dur
+			f = 0 if k2 < 0.0 else (1 if k2 < 0.35 else (2 if k2 < 0.75 else 3))
+		else:
+			var k := _atk_t / _atk_dur
+			f = 0 if k < 0.18 else (1 if k < 0.45 else (2 if k < 0.78 else 3))
 		_set_tex(attack_frames[f])
-		body.position.y = _body_y
+		body.position.y = _body_y - (4.0 if hover else 0.0)
 	elif not walk_frames.is_empty():
 		_set_tex(walk_frames[int(_anim_t * 9.0) % 4] if moving else idle_tex)
 		body.position.y = _body_y
@@ -111,15 +117,17 @@ func _animate(dt: float) -> void:
 		# 没有走路帧的：用轻微上下颠动表示在走
 		body.position.y = _body_y - (absf(sin(_anim_t * 9.0)) * 3.0 if moving else 0.0)
 
-## 播放一次近战攻击动作（武器跟着挥动）；没有攻击帧的角色什么也不做
-func play_attack(dur: float) -> void:
+## 播放一次攻击动作（武器跟着挥动）；没有攻击帧的角色什么也不做。
+## hold > 0 时先停在蓄力帧 hold 秒（敌人出招前摇，给玩家看清楚该闪了），再用 dur 秒播完其余三帧
+func play_attack(dur: float, hold := 0.0) -> void:
 	if attack_frames.is_empty():
 		return
 	_atk_dur = dur
+	_atk_hold = hold
 	_atk_t = 0.0
 
 func attacking() -> bool:
-	return _atk_dur > 0.0 and _atk_t < _atk_dur
+	return _atk_dur > 0.0 and _atk_t < _atk_hold + _atk_dur
 
 func _set_tex(t: Texture2D) -> void:
 	if body.texture != t:

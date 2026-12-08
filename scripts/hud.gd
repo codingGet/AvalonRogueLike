@@ -345,8 +345,10 @@ func go_to_menu() -> void:
 	get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
 
 ## 切到别的窗口时自动暂停，回来不会发现角色已经被围死
+var auto_pause := true   # 窗口模式的自动测试会关掉：测试窗口没焦点也要继续跑
+
 func _notification(what: int) -> void:
-	if (what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED) and game != null and not DisplayServer.get_name() == "headless":
+	if (what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED) and auto_pause and game != null and not DisplayServer.get_name() == "headless":
 		open_pause()
 
 ## 结算

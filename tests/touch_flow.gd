@@ -40,6 +40,9 @@ func _run() -> void:
 	var tc: TouchControls = hud.touch
 	var p = game.player
 	p.invuln = 999.0
+	hud.auto_pause = false   # 窗口模式跑测试时窗口可能没焦点，别让游戏自动暂停
+	if get_tree().paused:
+		hud.resume()
 	var vs := get_viewport().get_visible_rect().size
 	print("TOUCHTEST start  canvas=", vs, " window=", DisplayServer.window_get_size())
 
@@ -109,6 +112,86 @@ func _run() -> void:
 	await _wait(0.08)
 	_touch(2, tc._buttons["dash"].pos, false)
 	_check(p.cd_dash > 0.0, "冲刺键（含扩大判定范围）")
+
+	# 5b. 移动中同时攻击 + 冲刺
+	var dash_pos: Vector2 = tc._buttons["dash"].pos
+	var jy := vs.y - 200
+	await _wait(0.6)
+	p.cd_dash = 0.0
+	p.cd_primary = 0.0
+	_touch(0, Vector2(220, jy), true)
+	_drag(0, Vector2(300, jy))
+	_touch(1, atk, true)
+	await _wait(0.1)
+	_touch(2, dash_pos, true)
+	await _wait(0.08)
+	_touch(2, dash_pos, false)
+	_check(Input.get_vector("move_left", "move_right", "move_up", "move_down").x > 0.7 and Input.is_action_pressed("attack") and p.cd_dash > 0.0 and p.cd_primary > 0.0,
+		"三指：摇杆移动 + 按住攻击 + 点冲刺同时生效")
+	# 右手一根手指：按住攻击滑到冲刺键 → 冲刺，攻击不断
+	await _wait(0.6)
+	p.cd_dash = 0.0
+	_drag(1, (atk + dash_pos) * 0.5)
+	_drag(1, dash_pos)
+	await _wait(0.08)
+	_check(p.cd_dash > 0.0 and Input.is_action_pressed("attack"), "按住攻击滑到冲刺键：冲刺且攻击不中断")
+	await _wait(0.6)
+	var cd_before: float = p.cd_dash
+	_drag(1, dash_pos + Vector2(5, 5))
+	await _wait(0.05)
+	_check(p.cd_dash <= cd_before, "停在冲刺键上不会重复冲刺")
+	_touch(1, dash_pos, false)
+	_touch(0, Vector2(300, jy), false)
+	await _wait(0.05)
+	# 左手双击：点一下再按住 → 朝刚才的方向冲刺，第二下接着当摇杆
+	p.cd_dash = 0.0
+	_touch(0, Vector2(220, jy), true)
+	await _wait(0.05)
+	_touch(0, Vector2(220, jy), false)
+	await _wait(0.08)
+	_touch(0, Vector2(220, jy), true)
+	await _wait(0.06)
+	_check(p.cd_dash > 0.0 and p._dash_dir.x > 0.9 and tc._joy_finger == 0, "左半屏双击冲刺（方向=上次移动方向 %s），第二下仍是摇杆" % str(p._dash_dir))
+	_touch(0, Vector2(220, jy), false)
+	# 慢慢重新按（不是双击）不冲刺
+	await _wait(0.6)
+	p.cd_dash = 0.0
+	_touch(0, Vector2(220, jy), true)
+	await _wait(0.4)
+	_touch(0, Vector2(220, jy), false)
+	await _wait(0.1)
+	_touch(0, Vector2(220, jy), true)
+	await _wait(0.06)
+	_check(p.cd_dash <= 0.0, "按住久了再按不算双击，不会误冲刺")
+	_touch(0, Vector2(220, jy), false)
+	# 自动攻击开关：敌人进入射程自动出招
+	var old_auto: bool = Settings.auto_attack
+	_touch(4, tc._buttons["auto"].pos, true)
+	_touch(4, tc._buttons["auto"].pos, false)
+	await _wait(0.05)
+	_check(Settings.auto_attack != old_auto, "右上「自动」键切换自动攻击")
+	Settings.auto_attack = true
+	target = null
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if not e.dead:
+			target = e
+			break
+	_check(target != null, "场上还有敌人可用来测自动攻击")
+	if target:
+		var off := Vector2(0, 70)
+		for o in [Vector2(0, 70), Vector2(70, 0), Vector2(-70, 0), Vector2(0, -70)]:
+			if not game.is_solid_world(p.global_position + o) and game.line_of_sight(p.hit_center(), p.hit_center() + o):
+				off = o
+				break
+		target.global_position = p.global_position + off
+		target.set_physics_process(false)
+		p.cd_primary = 0.0
+		p._auto_scan = 0.0
+		await _wait(0.12)
+		_check(p.cd_primary > 0.0 and not Input.is_action_pressed("attack") and p.aim_dir.dot(off.normalized()) > 0.8, "自动攻击：没按攻击键也朝射程内的敌人出招")
+		target.set_physics_process(true)
+	Settings.auto_attack = old_auto
+	Settings.save()
 
 	# 6. 暂停键 → 暂停菜单；菜单打开时按钮隐藏，触摸不驱动角色
 	_touch(3, tc._buttons["pause"].pos, true)

@@ -154,6 +154,10 @@ func _parse_debug_args() -> void:
 			var at: Node = load("res://tests/attack_anim.gd").new()
 			at.process_mode = Node.PROCESS_MODE_ALWAYS
 			add_child.call_deferred(at)
+		elif a == "--enemyatktest":
+			var et: Node = load("res://tests/enemy_attack_anim.gd").new()
+			et.process_mode = Node.PROCESS_MODE_ALWAYS
+			add_child.call_deferred(et)
 		elif a == "--uitest":
 			# 暂停菜单 / 设置 / 方位音效的流程测试，见 tests/ui_flow.gd
 			var t: Node = load("res://tests/ui_flow.gd").new()

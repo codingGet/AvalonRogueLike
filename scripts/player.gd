@@ -112,8 +112,12 @@ func _physics_process(dt: float) -> void:
 			game.hud.flash_message("附近没有可锁定的敌人")
 		Sfx.play("lock", 0.0, 0.0, 1.0 if lock_on else 0.8)
 
-	if Input.is_action_just_pressed("dash") and cd_dash <= 0.0:
+	var tc = game.hud.touch if GameData.touch_mode else null
+	var touch_dash: bool = tc != null and cd_dash <= 0.0 and tc.take_dash()
+	if (Input.is_action_just_pressed("dash") or touch_dash) and cd_dash <= 0.0:
 		_dash_dir = move if move.length() > 0.1 else aim_dir
+		if touch_dash and tc.dash_dir != Vector2.ZERO and move.length() <= 0.1:
+			_dash_dir = tc.dash_dir   # 双击摇杆：第二下刚按下还没拖，用上一次走的方向
 		_dash_t = DASH_TIME
 		cd_dash = DASH_CD
 		invuln = maxf(invuln, DASH_TIME + 0.06)
@@ -133,10 +137,26 @@ func _physics_process(dt: float) -> void:
 	visual.modulate.a = 0.55 if (_dash_t > 0.0) else 1.0
 	game.cam.aim = aim_dir
 
-	if Input.is_action_pressed("attack") and cd_primary <= 0.0:
+	if (Input.is_action_pressed("attack") or _auto_fire()) and cd_primary <= 0.0:
 		_use(data.primary, true)
 	if Input.is_action_pressed("skill") and cd_secondary <= 0.0:
 		_use(data.secondary, false)
+
+## 触屏「自动攻击」：开着时，最近的可见敌人进入主武器射程就自动出招（近战看挥砍距离，远程 520）
+var _auto_target: Node2D = null
+var _auto_scan := 0.0
+
+func _auto_fire() -> bool:
+	if not (GameData.touch_mode and Settings.auto_attack):
+		return false
+	_auto_scan -= get_physics_process_delta_time()
+	if _auto_scan <= 0.0 or not is_instance_valid(_auto_target) or _auto_target.dead:
+		_auto_scan = 0.1
+		_auto_target = _find_target()
+	if _auto_target == null or not is_instance_valid(_auto_target):
+		return false
+	var reach: float = 520.0 if data.primary.type == "bolt" else data.primary.get("range", 80) + 70.0
+	return hit_center().distance_to(_auto_target.hit_center()) <= reach
 
 ## 触屏瞄准：按钮上拖动 = 手动方向；按住不拖 = 自动瞄准最近的可见敌人；都没有就朝移动方向
 func _touch_aim(move: Vector2) -> void:
@@ -144,7 +164,7 @@ func _touch_aim(move: Vector2) -> void:
 	if tc and tc.aim != Vector2.ZERO:
 		aim_dir = tc.aim
 		return
-	if Input.is_action_pressed("attack") or Input.is_action_pressed("skill"):
+	if Input.is_action_pressed("attack") or Input.is_action_pressed("skill") or _auto_fire():
 		var t := _find_target()
 		if t:
 			aim_dir = (t.hit_center() - hit_center()).normalized()

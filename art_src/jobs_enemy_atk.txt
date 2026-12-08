@@ -1,0 +1,3 @@
+atk-grunt|art_src/raw/mon-grunt.png
+atk-drone|art_src/raw/mon-drone.png
+atk-morgana|art_src/raw/char-morgana.png

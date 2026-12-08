@@ -32,10 +32,12 @@ func _run() -> void:
 	var id: String = p.data.id
 	print("ATKTEST start ", id)
 	var melee := MELEE.has(id)
-	_check(v.attack_frames.size() == (4 if melee else 0), "攻击帧数量 %d（近战角色 4 帧，远程 0 帧）" % v.attack_frames.size())
 	if not melee:
+		# 远程角色玩家开火时不播攻击帧（莫甘娜的施法帧只给敌人「莫甘娜的幻影」用）
+		print("  远程角色，攻击帧 %d 张，玩家开火不播放" % v.attack_frames.size())
 		_finish()
 		return
+	_check(v.attack_frames.size() == 4, "近战角色有 4 帧攻击动作（%d）" % v.attack_frames.size())
 	# 让玩家朝右挥一刀
 	p.aim_dir = Vector2.RIGHT
 	p.cd_primary = 0.0

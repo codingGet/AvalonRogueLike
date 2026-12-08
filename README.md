@@ -39,7 +39,13 @@
 | 右下大键 | 主武器：按住连发；不拖动时自动瞄准最近的可见敌人，按住拖动时手动瞄准 |
 | 技能键 | 第二武器 / 技能，同样支持拖动瞄准 |
 | 冲刺 / 锁定 | 点按 |
+| 左半屏双击（点一下再按住） | 朝刚才移动的方向冲刺，第二下直接接着当摇杆 |
+| 按住攻击键滑到冲刺键 | 冲刺，手指不离开、攻击不中断 |
+| 右上「自动」 | 自动攻击开关（存进设置）：最近的可见敌人进入主武器射程就自动出招，右手只管冲刺和技能 |
 | 右上角 Ⅱ / 安卓返回键 | 暂停 |
+
+移动、攻击、冲刺可以同时进行：三根手指各按各的也行，只用两只拇指时靠上面的双击冲刺 / 滑动冲刺 / 自动攻击。
+冲刺请求保留 0.15 秒，冷却差一点结束时按下也不会丢。
 
 按钮位置随屏幕比例变化（手机 19.5:9、平板 4:3 都在 `tests/touch_flow.gd` 里测过），判定范围比画出来的圆大 25%。
 触屏模式下会临时取消鼠标左右键对攻击/技能的绑定，避免手指点到摇杆时同时触发攻击。
@@ -111,6 +117,8 @@ python -I tools/gen_audio.py assets/audio
 & "<Godot_console.exe>" --headless --path . res://scenes/game.tscn -- --char=arthur --seed=42 --uitest
 # 触屏：注入真实触摸事件测摇杆、多指、手动/自动瞄准、按钮、暂停、结算（可加 --resolution 2340x1080 / 2048x1536）
 & "<Godot_console.exe>" --path . res://scenes/game.tscn -- --char=arthur --seed=42 --touchtest
+# 敌人攻击动作：6 种敌人蓄力时停在举武器的帧、前摇结束挥出、结束回站立图（加 --atkshot=目录 截图）
+& "<Godot_console.exe>" --headless --path . res://scenes/game.tscn -- --char=arthur --seed=42 --enemyatktest
 # 近战攻击动作：挥砍时切到攻击帧、左右翻转、结束回到站立帧（每个角色跑一次；加 --atkshot=xx.png 在挥出那帧截图）
 & "<Godot_console.exe>" --headless --path . res://scenes/game.tscn -- --char=arthur --seed=42 --atktest
 ```
@@ -126,4 +134,7 @@ python -I tools/gen_audio.py assets/audio
   4 帧攻击动作（蓄力→挥出→送出→收招，`assets/sprites/chars/*_atk_0..3.png`），挥砍/突刺时武器跟着动；
   由 `python tools/process_sprites.py attack art_src/raw/atk-<id>.png assets/sprites/chars/<id>.png assets/sprites/chars/<id> 4`
   按站立图的像素比例切出，脚的位置和地面线与站立图对齐。
+  敌人同样有攻击动作：叛军机兵（举棍→横扫→砸地→收招）、浮游无人机（聚能→蓄满→发射→展开）、
+  莫甘娜的幻影（聚气→举手→推掌放咒→收手）是 Codex 新画的（`art_src/prompts/atk-grunt|drone|morgana.md`）；
+  暗影刺客、黑骑士、Boss 莫德雷德复用角色的攻击帧。敌人前摇期间停在蓄力帧，玩家能看清什么时候该闪。
   **属于 AI 生成内容**，上架 Steam 等平台时需要在 AI 内容披露中注明。
