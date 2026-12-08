@@ -5,6 +5,13 @@
 		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
 		<title>Avalon: Neon Dungeon</title>
 <meta name="claude:search" content="A browser build of Avalon: Neon Dungeon, a top-down action roguelike with a cyberpunk Arthurian look. Pick a knight, fight through procedurally generated neon dungeon floors and a boss, choosing upgrades between rooms. Plays with keyboard and mouse or with on-screen touch controls on phones and tablets.">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#030a16">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="阿瓦隆">
+<link rel="apple-touch-icon" href="pwa/apple-touch-icon.png">
 
 		<style>
 html, body, #canvas {
@@ -167,7 +174,7 @@ html, body { overflow: hidden; margin: 0; width: 100%; height: 100%; }
     return [parseFloat(style.paddingLeft) * sx, parseFloat(style.paddingTop) * sy,
       parseFloat(style.paddingRight) * sx, parseFloat(style.paddingBottom) * sy].map(n => Number.isFinite(n) ? n : 0);
   };
-  const files = {"index.wasm": [{"name": "index.w1.wasm", "size": 19757377}, {"name": "index.w2.wasm", "size": 19757377}], "index.pck": [{"name": "index.p1.bin", "size": 8388608}, {"name": "index.p2.bin", "size": 8388608}, {"name": "index.p3.bin", "size": 3320772}]};
+  const files = {"index.wasm": [{"name": "index.w1.wasm", "size": 19757377}, {"name": "index.w2.wasm", "size": 19757377}], "index.pck": [{"name": "index.p1.bin", "size": 8388608}, {"name": "index.p2.bin", "size": 8388608}, {"name": "index.p3.bin", "size": 3482004}]};
   const total = Object.values(files).flat().reduce((n, p) => n + p.size, 0);
   const loaded = new Map();
   const active = new Set();
@@ -251,9 +258,51 @@ html, body { overflow: hidden; margin: 0; width: 100%; height: 100%; }
   }).observe(document.getElementById('status-notice'), {attributes: true});
 })();
 </script>
+
+<!-- avalon-pwa -->
+<style>
+#pwa-install { position: fixed; z-index: 10001; left: 50%; transform: translateX(-50%); top: calc(6px + env(safe-area-inset-top));
+  display: none; gap: 8px; align-items: center; padding: 8px 14px; border-radius: 22px;
+  border: 1px solid #22e6ef; background: #061428e6; color: #8cfaff; font: bold 15px system-ui; }
+#pwa-install button { all: unset; cursor: pointer; }
+#pwa-install .x { color: #6d8798; padding-left: 6px; }
+#pwa-ios { position: fixed; z-index: 10001; left: 50%; bottom: 18px; transform: translateX(-50%);
+  display: none; max-width: 86vw; padding: 10px 16px; border-radius: 12px; border: 1px solid #22e6ef;
+  background: #061428f0; color: #cfefff; font: 15px system-ui; text-align: center; }
+</style>
+<div id="pwa-install"><button id="pwa-go">⬇ 安装到桌面</button><button class="x" id="pwa-x">✕</button></div>
+<div id="pwa-ios">安装到主屏幕：点浏览器的「分享」→「添加到主屏幕」，之后像 App 一样全屏打开 <span id="pwa-ios-x">✕</span></div>
+<script>
+(() => {
+  if ('serviceWorker' in navigator) {
+    addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  }
+  const standalone = matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || navigator.standalone;
+  if (standalone || localStorage.getItem('avalon-pwa-dismiss')) return;
+  const bar = document.getElementById('pwa-install');
+  let prompt = null;
+  const hide = () => { bar.style.display = 'none'; };
+  addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); prompt = e; bar.style.display = 'flex'; });
+  addEventListener('appinstalled', hide);
+  document.getElementById('pwa-go').addEventListener('click', async (e) => {
+    e.stopPropagation(); if (!prompt) return; prompt.prompt(); await prompt.userChoice; prompt = null; hide();
+  });
+  document.getElementById('pwa-x').addEventListener('click', (e) => {
+    e.stopPropagation(); hide(); localStorage.setItem('avalon-pwa-dismiss', '1');
+  });
+  // iOS Safari 没有安装事件，只能提示手动添加；开局几秒后自动收起
+  if (/iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) {
+    const tip = document.getElementById('pwa-ios');
+    tip.style.display = 'block';
+    const close = () => { tip.style.display = 'none'; localStorage.setItem('avalon-pwa-dismiss', '1'); };
+    document.getElementById('pwa-ios-x').addEventListener('click', close);
+    setTimeout(() => { tip.style.display = 'none'; }, 12000);
+  }
+})();
+</script>
 <script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":20097988,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":20259220,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
