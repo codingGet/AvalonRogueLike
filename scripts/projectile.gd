@@ -58,7 +58,7 @@ func _physics_process(dt: float) -> void:
 				continue
 			if global_position.distance_to(e.hit_center()) < radius + e.radius:
 				_hit[e] = true
-				e.take_damage(damage, vel.normalized() * knock, "medium")
+				game.player.deal_hit(e, damage, vel.normalized() * knock, "medium")
 				if pierce <= 0:
 					queue_free()
 					return

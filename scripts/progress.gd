@@ -24,7 +24,7 @@ var victories := 0
 
 func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():
-		if arg in ["--autotest", "--uitest", "--touchtest", "--atktest", "--enemyatktest", "--metatest"]:
+		if arg in ["--autotest", "--uitest", "--touchtest", "--atktest", "--enemyatktest", "--metatest", "--feeltest"]:
 			path = "user://progress_test.cfg"
 	# 回归测试从默认属性开始，避免先前测试买过的天赋影响战斗检查。
 	if path == "user://progress.cfg":

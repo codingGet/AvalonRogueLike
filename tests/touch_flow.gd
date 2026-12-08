@@ -116,7 +116,7 @@ func _run() -> void:
 	# 5. 冲刺 / 锁定
 	p.cd_dash = 0.0
 	_touch(2, tc._buttons["dash"].pos + Vector2(30, 20), true)   # 偏离圆心也能按到
-	await _wait(0.08)
+	await _wait(0.25)   # 覆盖攻击取消缓冲及命中顿帧
 	_touch(2, tc._buttons["dash"].pos, false)
 	_check(p.cd_dash > 0.0, "冲刺键（含扩大判定范围）")
 
@@ -131,7 +131,7 @@ func _run() -> void:
 	_touch(1, atk, true)
 	await _wait(0.1)
 	_touch(2, dash_pos, true)
-	await _wait(0.08)
+	await _wait(0.25)   # 前半段缓冲结束后仍保留摇杆和攻击输入
 	_touch(2, dash_pos, false)
 	_check(Input.get_vector("move_left", "move_right", "move_up", "move_down").x > 0.7 and Input.is_action_pressed("attack") and p.cd_dash > 0.0 and p.cd_primary > 0.0,
 		"三指：摇杆移动 + 按住攻击 + 点冲刺同时生效")
@@ -140,8 +140,8 @@ func _run() -> void:
 	p.cd_dash = 0.0
 	_drag(1, (atk + dash_pos) * 0.5)
 	_drag(1, dash_pos)
-	await _wait(0.08)
-	_check(p.cd_dash > 0.0 and Input.is_action_pressed("attack"), "按住攻击滑到冲刺键：冲刺且攻击不中断")
+	await _wait(0.25)   # 近战前半段最多缓冲 0.15 秒，到可取消帧才冲刺
+	_check(p.cd_dash > 0.0 and Input.is_action_pressed("attack"), "按住攻击滑到冲刺键：缓冲后冲刺且保持攻击输入")
 	await _wait(0.6)
 	var cd_before: float = p.cd_dash
 	_drag(1, dash_pos + Vector2(5, 5))

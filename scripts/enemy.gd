@@ -70,6 +70,8 @@ func _change(s: String) -> void:
 	# 攻击动作：蓄力期间停在举起武器的那一帧，前摇结束时挥出
 	match s:
 		"windup":
+			tele_dir = (game.player.global_position - global_position).normalized()
+			visual.face(tele_dir)
 			visual.play_attack(0.34 if is_boss else 0.26, windup_time())
 		"charge_windup":
 			if is_boss and visual.has_seq("charge"):
@@ -122,7 +124,7 @@ func _physics_process(dt: float) -> void:
 			desired = _move_dir(p, d, ai_on)
 			match kind.ai:
 				"melee":
-					if d < radius + p.radius + kind.range and attack_cd <= 0.0:
+					if d <= melee_reach() and attack_cd <= 0.0:
 						_change("windup")
 				"ranged":
 					if can_see and attack_cd <= 0.0 and d < 520.0:
@@ -191,6 +193,8 @@ func _physics_process(dt: float) -> void:
 	visual.set_motion(get_real_velocity())
 	if desired.length() > 0.1:
 		visual.face(desired)
+	elif state in ["windup", "charge_windup"]:
+		visual.face(tele_dir)
 	elif is_instance_valid(p):
 		visual.face(p.global_position - global_position)
 
@@ -249,17 +253,25 @@ func _follow_path(target_pos: Vector2) -> void:
 	while path_i < path.size() and global_position.distance_to(path[path_i]) < adv:
 		path_i += 1
 
-func _strike(p: Node2D, d: float) -> void:
+## 地面预警和命中使用同一半径与锁定方向，不额外扩大判定。
+func melee_reach() -> float:
+	return radius + kind.range
+
+func in_melee_sector(pos: Vector2) -> bool:
+	var offset := pos - global_position
+	return offset.length() <= melee_reach() and absf(angle_difference(tele_dir.angle(), offset.angle())) <= deg_to_rad(50.0)
+
+func _strike(p: Node2D, _d: float) -> void:
 	match kind.ai:
 		"melee", "boss":
 			Sfx.play_at("enemy_swing", global_position, 0.12, 2.0 if is_boss else 0.0, 0.7 if is_boss else 1.0)
-			if d < radius + p.radius + kind.range + 16.0:
-				p.take_damage(kind.dmg, (p.global_position - global_position).normalized() * 360.0, kind.name)
-			Fx.burst(get_parent(), global_position + (p.global_position - global_position).normalized() * radius, color, 6, 160.0)
+			if in_melee_sector(p.global_position):
+				p.take_damage(kind.dmg, tele_dir * 360.0, kind.name)
+			Fx.burst(get_parent(), global_position + tele_dir * radius, color, 6, 160.0)
 		"ranged":
 			Sfx.play_at("enemy_bolt", global_position, 0.12)
 			var n: int = kind.get("count", 1)
-			var base: float = (p.hit_center() - hit_center()).angle()
+			var base := tele_dir.angle()
 			var spread := deg_to_rad(kind.get("spread", 0.0))
 			for i in n:
 				var a := base
@@ -285,7 +297,7 @@ func _boss_think(p: Node2D, d: float) -> void:
 	if attack_cd > 0.0:
 		return
 	var roll := randf()
-	if d < radius + p.radius + kind.range:
+	if d <= melee_reach():
 		_change("windup")
 	elif roll < 0.45 and can_see:
 		tele_dir = (p.global_position - global_position).normalized()
@@ -308,7 +320,7 @@ func _fire_ring(n: int, offset: float) -> void:
 	Fx.shake(0.2)
 	Sfx.play_at("enemy_bolt", global_position, 0.05, 4.0, 0.6)
 
-func take_damage(amount: int, knock: Vector2, tier: String) -> void:
+func take_damage(amount: int, knock: Vector2, tier: String, critical := false, heavy := false) -> void:
 	if dead or state == "rage":
 		return
 	hp -= amount
@@ -318,10 +330,12 @@ func take_damage(amount: int, knock: Vector2, tier: String) -> void:
 	knock_vel += knock * (0.25 if is_boss else 1.0)
 	visual.hit_flash()
 	visual.play_hurt()
-	Fx.damage_number(get_parent(), global_position, amount, Color(1, 1, 1) if amount < 30 else Color(1.0, 0.85, 0.3), amount >= 30)
+	Fx.damage_number(get_parent(), global_position, amount, Color(1.0, 0.95, 0.05) if critical else (Color.WHITE if amount < 30 else Color(1.0, 0.85, 0.3)), amount >= 30 or critical, critical)
+	Fx.impact(heavy or amount >= 30, critical)
+	Fx.burst(get_parent(), hit_center(), color, 10, 220.0)
 	if tier != "":
 		Sfx.play_at("hit", global_position, 0.15, -3.0, 1.1)   # 飞弹命中（近战命中音由玩家攻击统一播放一次）
-		Fx.feedback(tier, get_parent(), hit_center(), color)
+		Fx.shake(0.35)
 	if state == "idle":
 		_change("chase")
 	if hp <= 0:
@@ -337,6 +351,10 @@ func _die() -> void:
 	velocity = Vector2.ZERO
 	visual.set_motion(Vector2.ZERO)
 	Fx.feedback("large" if is_boss else "small", get_parent(), hit_center(), color)
+	if game.enemies_alive <= 1:
+		Fx.impact(false, false, true)
+	if is_boss:
+		Fx.boss_slow_motion()
 	Sfx.play_at("boss_die" if is_boss else "enemy_die", global_position, 0.0 if is_boss else 0.15, 3.0 if is_boss else 0.0)
 	Fx.burst(get_parent(), hit_center(), color, 30 if is_boss else 14, 300.0)
 	game.on_enemy_died(self)
@@ -359,15 +377,32 @@ func _draw() -> void:
 		var y: float = -kind.height - 8.0
 		draw_rect(Rect2(-w * 0.5, y, w, 4), Color(0, 0, 0, 0.7))
 		draw_rect(Rect2(-w * 0.5, y, w * hp / float(max_hp), 4), color)
-	# 预警
+	# 地面预警：外缘向中心填充，无周期闪烁，减少闪光时同样稳定。
+	var warn := color.lerp(Color(1.0, 0.1, 0.2), 0.7)
+	warn.a = 0.14
+	var fill := Color(warn.r, warn.g, warn.b, 0.38)
 	if state == "charge_windup":
 		var k := clampf(state_t / charge_time(), 0.0, 1.0)
 		var n := tele_dir.orthogonal() * radius
 		var far := tele_dir * (360.0 if is_boss else 260.0)
-		draw_colored_polygon(PackedVector2Array([n, n + far, -n + far, -n]), Color(1, 0.1, 0.2, 0.12 + 0.25 * k))
-		draw_line(Vector2.ZERO, far, Color(1, 0.3, 0.3, 0.6 + 0.4 * k), 2.0)
-	elif state == "windup" and kind.ai != "ranged":
-		draw_arc(Vector2(0, -10), radius + kind.range, 0, TAU, 32, Color(1, 0.2, 0.25, 0.25 + state_t * 1.5), 3.0)
+		draw_colored_polygon(PackedVector2Array([n, n + far, -n + far, -n]), warn)
+		if k > 0.0:
+			var edge := far * (1.0 - k)
+			draw_colored_polygon(PackedVector2Array([n + edge, n + far, -n + far, -n + edge]), fill)
+	elif state == "windup":
+		if kind.ai == "ranged":
+			draw_line(Vector2.ZERO, tele_dir * 520.0, fill, 1.5)
+		else:
+			var k := clampf(state_t / windup_time(), 0.0, 1.0)
+			_draw_warning_sector(melee_reach(), 0.0, tele_dir.angle(), deg_to_rad(50.0), warn)
+			if k > 0.0:
+				_draw_warning_sector(melee_reach(), melee_reach() * (1.0 - k), tele_dir.angle(), deg_to_rad(50.0), fill)
+	elif state == "ring" and not _ring_fired:
+		var k := clampf(state_t / 0.45, 0.0, 1.0)
+		draw_circle(Vector2.ZERO, 110.0, warn)
+		draw_arc(Vector2.ZERO, 110.0, 0, TAU, 64, fill, 2.0)
+		if k > 0.0:
+			_draw_warning_sector(110.0, 110.0 * (1.0 - k), 0.0, PI, fill)
 	# F5：A* 路径与状态
 	if GameData.toggles.debug_path:
 		if path.size() > 1:
@@ -379,3 +414,13 @@ func _draw() -> void:
 				prev = q
 		var f := ThemeDB.fallback_font
 		draw_string(f, Vector2(-30, -kind.height - 14), state + (" ·看见" if can_see else ""), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 0.6))
+
+## 用四边形条带填充环形扇区，避免凹多边形在整圆时退化。
+func _draw_warning_sector(outer: float, inner: float, direction: float, half: float, tint: Color) -> void:
+	for i in 48:
+		var a := Vector2.from_angle(direction - half + half * 2.0 * i / 48.0)
+		var b := Vector2.from_angle(direction - half + half * 2.0 * (i + 1) / 48.0)
+		if inner <= 0.001:
+			draw_colored_polygon(PackedVector2Array([Vector2.ZERO, a * outer, b * outer]), tint)
+		else:
+			draw_colored_polygon(PackedVector2Array([a * inner, a * outer, b * outer, b * inner]), tint)

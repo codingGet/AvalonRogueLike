@@ -157,7 +157,7 @@ func _check_hurt_death(e: Enemy, id: String) -> void:
 	v.set_motion(Vector2.ZERO)
 	e.take_damage(1, Vector2.ZERO, "")
 	_check(v.body.texture == v.sequences.die[0], "%s 受击显示 die 第 0 帧" % id)
-	await _wait(0.18)
+	await _wait(0.25)   # 受击后仰 0.12 秒，加命中顿帧和逐帧恢复的余量
 	_check(not v.sequences.die.has(v.body.texture), "%s 受击后恢复原动画" % id)
 	v.play_attack(0.3, 0.2)
 	e.take_damage(1, Vector2.ZERO, "")
@@ -166,7 +166,7 @@ func _check_hurt_death(e: Enemy, id: String) -> void:
 	e.take_damage(e.max_hp, Vector2.ZERO, "")
 	_check(e.dead and not e.is_in_group("enemies") and e.collision_layer == 0 and e.collision_mask == 0 and e.game.enemies_alive == alive_before - 1, "%s 死亡立即移除碰撞和清怪计数" % id)
 	var order: Array[int] = [0]
-	var deadline := Time.get_ticks_msec() + 1500
+	var deadline := Time.get_ticks_msec() + 3000   # Boss 死亡先经过真实时间慢镜头
 	while v.body.texture != v.sequences.die[3] and Time.get_ticks_msec() < deadline:
 		await get_tree().process_frame
 		var frame: int = v.sequences.die.find(v.body.texture)

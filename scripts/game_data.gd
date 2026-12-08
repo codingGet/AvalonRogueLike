@@ -160,6 +160,10 @@ func _parse_debug_args() -> void:
 			var at: Node = load("res://tests/attack_anim.gd").new()
 			at.process_mode = Node.PROCESS_MODE_ALWAYS
 			add_child.call_deferred(at)
+		elif a == "--feeltest":
+			var ft: Node = load("res://tests/feel_flow.gd").new()
+			ft.process_mode = Node.PROCESS_MODE_ALWAYS
+			add_child.call_deferred(ft)
 		elif a == "--enemyatktest":
 			var et: Node = load("res://tests/enemy_attack_anim.gd").new()
 			et.process_mode = Node.PROCESS_MODE_ALWAYS

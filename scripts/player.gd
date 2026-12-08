@@ -20,6 +20,7 @@ var speed := 220.0
 var dead := false
 
 # 局内成长（升级三选一）
+var crit_chance := 0.05
 var dmg_mult := 1.0
 var atk_speed := 1.0
 var skill_cd_mult := 1.0
@@ -33,6 +34,9 @@ var cd_secondary := 0.0
 var cd_dash := 0.0
 var _dash_t := 0.0
 var _dash_dir := Vector2.ZERO
+var _dash_buffer := 0.0
+var _buffer_dir := Vector2.ZERO
+var _melee_attack := false
 var invuln := 0.0
 var guard_t := 0.0
 var knock_vel := Vector2.ZERO
@@ -118,16 +122,12 @@ func _physics_process(dt: float) -> void:
 
 	var tc = game.hud.touch if GameData.touch_mode else null
 	var touch_dash: bool = tc != null and cd_dash <= 0.0 and tc.take_dash()
-	if (Input.is_action_just_pressed("dash") or touch_dash) and cd_dash <= 0.0:
-		_dash_dir = move if move.length() > 0.1 else aim_dir
+	_update_dash_buffer(dt)   # 先处理旧请求，新按下的缓冲从下一帧开始计时
+	if Input.is_action_just_pressed("dash") or touch_dash:
+		var dir := move if move.length() > 0.1 else aim_dir
 		if touch_dash and tc.dash_dir != Vector2.ZERO and move.length() <= 0.1:
-			_dash_dir = tc.dash_dir   # 双击摇杆：第二下刚按下还没拖，用上一次走的方向
-		_dash_t = DASH_TIME
-		cd_dash = dash_cd
-		invuln = maxf(invuln, DASH_TIME + 0.06)
-		Sfx.play("dash", 0.1)
-		Fx.vibrate(10, 0.35)
-		Fx.burst(get_parent(), global_position, color, 8, 160.0)
+			dir = tc.dash_dir   # 双击摇杆：保留上一次移动方向
+		request_dash(dir)
 
 	if _dash_t > 0.0:
 		velocity = _dash_dir.normalized() * DASH_SPEED
@@ -146,6 +146,43 @@ func _physics_process(dt: float) -> void:
 		_use(data.primary, true)
 	if Input.is_action_pressed("skill") and cd_secondary <= 0.0:
 		_use(data.secondary, false)
+
+## 前半段最多缓冲 0.15 秒；后半段立即取消动画并冲刺，冷却照常消耗。
+func request_dash(dir: Vector2) -> void:
+	if cd_dash > 0.0:
+		return
+	if _melee_attack and visual.attacking() and not visual.can_cancel_attack():
+		_dash_buffer = 0.15
+		_buffer_dir = dir
+		return
+	_start_dash(dir)
+
+func _update_dash_buffer(dt: float) -> void:
+	if _dash_buffer <= 0.0:
+		return
+	if cd_dash <= 0.0 and (not visual.attacking() or visual.can_cancel_attack()):
+		_start_dash(_buffer_dir)
+	else:
+		_dash_buffer = maxf(0.0, _dash_buffer - dt)
+
+func _start_dash(dir: Vector2) -> void:
+	_dash_buffer = 0.0
+	if _melee_attack and visual.attacking():
+		visual.cancel_attack()
+		_fx = _fx.filter(func(f): return f.type not in ["arc", "thrust"])
+	_melee_attack = false
+	_dash_dir = dir
+	_dash_t = DASH_TIME
+	cd_dash = dash_cd
+	invuln = maxf(invuln, DASH_TIME + 0.06)
+	Sfx.play("dash", 0.1)
+	Fx.vibrate(10, 0.35)
+	Fx.burst(get_parent(), global_position, color, 8, 160.0)
+
+## 暴击在实际命中时独立掷骰，近战、范围技能、飞弹共用。
+func deal_hit(enemy: Enemy, amount: int, knock: Vector2, tier: String, heavy := false) -> void:
+	var critical := randf() < crit_chance
+	enemy.take_damage(int(round(amount * 1.6)) if critical else amount, knock, tier, critical, heavy)
 
 ## 触屏「自动攻击」：开着时，最近的可见敌人进入主武器射程就自动出招（近战看挥砍距离，远程 520）
 var _auto_target: Node2D = null
@@ -193,6 +230,8 @@ func _dmg(w: Dictionary) -> int:
 	return int(round(w.get("damage", 0) * dmg_mult))
 
 func _use(w: Dictionary, primary: bool) -> void:
+	if _dash_t > 0.0 and w.type in ["arc", "thrust"]:
+		return
 	if primary:
 		cd_primary = w.cooldown / atk_speed
 	else:
@@ -200,6 +239,7 @@ func _use(w: Dictionary, primary: bool) -> void:
 	var origin := hit_center()
 	var hits := 0
 	if w.type == "arc" or w.type == "thrust":
+		_melee_attack = true
 		visual.face(aim_dir)
 		visual.play_attack(clampf(w.cooldown / (atk_speed if primary else 1.0) * 0.9, 0.16, 0.34))
 	match w.type:
@@ -209,7 +249,7 @@ func _use(w: Dictionary, primary: bool) -> void:
 			for e in _enemies():
 				var v: Vector2 = e.hit_center() - origin
 				if v.length() < rng + e.radius and absf(angle_difference(aim_dir.angle(), v.angle())) < half + 0.15:
-					e.take_damage(_dmg(w), v.normalized() * w.knock, "")
+					deal_hit(e, _dmg(w), v.normalized() * w.knock, "", w.knock >= 300.0)
 					hits += 1
 			# 剑气弹反：挥砍范围内的敌方飞弹反弹回去
 			for b in get_tree().get_nodes_in_group("enemy_bolts"):
@@ -228,12 +268,13 @@ func _use(w: Dictionary, primary: bool) -> void:
 				var along := v2.dot(aim_dir)
 				var perp := absf(v2.cross(aim_dir))
 				if along > -8.0 and along < rng2 + e.radius and perp < w.width * 0.5 + e.radius:
-					e.take_damage(_dmg(w), aim_dir * w.knock, "")
+					deal_hit(e, _dmg(w), aim_dir * w.knock, "", w.knock >= 300.0)
 					hits += 1
 			Sfx.play("thrust", 0.1, 0.0, 0.85 if w.range > 150 else 1.0)
 			_fx.append({"type": "thrust", "dir": aim_dir, "range": rng2, "width": w.width, "t": 0.0, "dur": 0.14})
 			knock_vel += aim_dir * 140.0
 		"bolt":
+			_melee_attack = false
 			# 连发保留上一轮施法的进度，避免聚气帧反复重播。
 			if not visual.attacking():
 				visual.face(aim_dir)
@@ -264,21 +305,22 @@ func _use(w: Dictionary, primary: bool) -> void:
 			_fx.append({"type": "nova", "radius": 60.0, "t": 0.0, "dur": 0.4, "color": Color(0.4, 1.0, 0.7)})
 	if hits > 0:
 		Sfx.play("hit", 0.1, 0.0, 0.9 if primary else 0.75)
-		Fx.feedback("medium", get_parent(), origin + aim_dir * 40.0, color)
+		Fx.shake(0.35)
 
 func _nova(origin: Vector2, r: float, dmg: int, knock: float) -> void:
 	var any := false
 	for e in _enemies():
 		var v: Vector2 = e.hit_center() - origin
 		if v.length() < r + e.radius:
-			e.take_damage(dmg, v.normalized() * knock, "")
+			deal_hit(e, dmg, v.normalized() * knock, "", knock >= 300.0)
 			any = true
 	for b in get_tree().get_nodes_in_group("enemy_bolts"):
 		if b.global_position.distance_to(origin) < r:
 			b.queue_free()
 	_fx.append({"type": "nova", "radius": r, "t": 0.0, "dur": 0.3, "color": color})
 	Sfx.play("nova", 0.05)
-	Fx.feedback("large" if any else "small", get_parent(), origin, color)
+	Fx.shake(0.8 if any else 0.15)
+	Fx.burst(get_parent(), origin, color, 28 if any else 4, 340.0)
 
 func _enemies() -> Array:
 	return get_tree().get_nodes_in_group("enemies").filter(func(e): return not e.dead)

@@ -174,6 +174,19 @@ func play_death(dur: float) -> void:
 func attacking() -> bool:
 	return not _dying and _atk_dur > 0.0 and _atk_t < _atk_hold + _atk_dur
 
+## 玩家攻击的第 2、3 帧（从 0 计数）允许冲刺取消。
+func can_cancel_attack() -> bool:
+	return attacking() and _atk_hold == 0.0 and _atk_t / _atk_dur >= 0.45
+
+func cancel_attack() -> void:
+	if _dying:
+		return
+	_atk_dur = 0.0
+	_atk_hold = 0.0
+	_hurt_t = 0.0
+	_set_tex(idle_tex)
+	body.position.y = _body_y
+
 func _set_tex(t: Texture2D) -> void:
 	if body.texture != t:
 		body.texture = t

@@ -237,8 +237,8 @@ func is_paused_menu() -> bool:
 func open_pause() -> void:
 	if is_paused_menu() or game.over or choosing():
 		return
-	Fx.reset_time()
 	get_tree().paused = true
+	Fx.refresh_time()
 	Sfx.play("click", 0.0)
 	_pause = _panel_root()
 	_pause.name = "PauseMenu"
@@ -278,6 +278,7 @@ func resume() -> void:
 	_pause = null
 	_confirm = null
 	get_tree().paused = false
+	Fx.refresh_time()
 	Sfx.play("click", 0.0)
 
 func open_settings() -> void:

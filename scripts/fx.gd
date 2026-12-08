@@ -3,7 +3,11 @@ extends Node
 ## 只改表现，不改模拟；F2 关闭后全部失效，用来做“打怪像打空气”的对照。
 
 var camera: Camera2D = null
-var _hit_stop_id := 0
+var _stop_left := 0.0
+var _stop_scale := 0.05
+var _boss_left := 0.0
+var _clock_us := Time.get_ticks_usec()
+var last_hit_duration := 0.0
 var vibration_requests := 0
 var last_vibration_ms := 0
 var _last_hit_ms := -100000
@@ -53,19 +57,50 @@ func shake(amount: float) -> void:
 	if enabled() and k > 0.0 and camera and camera.has_method("add_trauma"):
 		camera.add_trauma(amount * k)
 
-## 只有最新一次顿帧负责恢复时间，叠加的命中不会提前解冻。
+## 使用真实秒计时；暂停保留剩余效果，重叠命中只延长顿帧。
 func hit_stop(duration := 0.06, slow := 0.05) -> void:
 	if not enabled():
 		return
-	_hit_stop_id += 1
-	var my_id := _hit_stop_id
-	Engine.time_scale = slow
-	await get_tree().create_timer(duration, true, false, true).timeout
-	if my_id == _hit_stop_id:
+	last_hit_duration = duration * (0.5 if Settings.shake == 0.0 else 1.0)
+	_stop_left = maxf(_stop_left, last_hit_duration)
+	_stop_scale = slow
+	_clock_us = Time.get_ticks_usec()
+	refresh_time()
+
+## 普通、重击、暴击、清层依次加长，和粒子规模独立。
+func impact(heavy := false, critical := false, last_enemy := false) -> void:
+	hit_stop(0.16 if last_enemy else (0.095 if critical else (0.065 if heavy else 0.035)))
+
+func boss_slow_motion() -> void:
+	if enabled():
+		_boss_left = 1.2
+		_clock_us = Time.get_ticks_usec()
+		refresh_time()
+
+## 暂停菜单用正常时间运行 UI，世界恢复时继续剩余慢镜头。
+func refresh_time() -> void:
+	if get_tree().paused:
 		Engine.time_scale = 1.0
+	elif _stop_left > 0.0:
+		Engine.time_scale = _stop_scale
+	else:
+		Engine.time_scale = lerpf(0.25, 1.0, clampf((0.6 - _boss_left) / 0.6, 0.0, 1.0)) if _boss_left > 0.0 else 1.0
+
+func _process(_dt: float) -> void:
+	# 命中会在物理帧中改变 time_scale，不能用当前缩放反推本帧真实时长。
+	var now := Time.get_ticks_usec()
+	var real_dt := (now - _clock_us) / 1000000.0
+	_clock_us = now
+	if not get_tree().paused:
+		if _stop_left > 0.0:
+			_stop_left = maxf(0.0, _stop_left - real_dt)
+		else:
+			_boss_left = maxf(0.0, _boss_left - real_dt)
+	refresh_time()
 
 func reset_time() -> void:
-	_hit_stop_id += 1
+	_stop_left = 0.0
+	_boss_left = 0.0
 	Engine.time_scale = 1.0
 
 func flash(mat: ShaderMaterial) -> void:
@@ -114,13 +149,13 @@ func burst(parent: Node, pos: Vector2, color: Color, count: int, speed: float) -
 	p.emitting = true
 	p.finished.connect(p.queue_free)
 
-func damage_number(parent: Node, pos: Vector2, amount: int, color: Color, big := false) -> void:
+func damage_number(parent: Node, pos: Vector2, amount: int, color: Color, big := false, critical := false) -> void:
 	if not enabled() or parent == null:
 		return
 	var l := Label.new()
-	l.text = str(amount)
+	l.text = "暴击 %d！" % amount if critical else str(amount)
 	l.z_index = 50
-	l.add_theme_font_size_override("font_size", 26 if big else 18)
+	l.add_theme_font_size_override("font_size", 32 if critical else (26 if big else 18))
 	l.add_theme_color_override("font_color", color)
 	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 	l.add_theme_constant_override("outline_size", 5)
