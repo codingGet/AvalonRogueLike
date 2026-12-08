@@ -1,5 +1,7 @@
 # Avalon · 霓虹地牢
 
+在线试玩（电脑或手机浏览器）：https://codingget.github.io/AvalonRogueLike/
+
 赛博亚瑟王题材的俯视角地牢肉鸽（Godot 4.7）。思路参考抖音视频「用 AI 做肉鸽地牢游戏，7 个开源 SKILL 怎么分工」，
 用 `.claude/skills/` 里的 7 个 SKILL 分工实现。
 
