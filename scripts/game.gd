@@ -102,9 +102,6 @@ func _ready() -> void:
 	start_floor(1)
 	_apply_shader_toggle()
 	Settings.quality_changed.connect(_apply_shader_toggle)
-	var tutorial := TutorialGuide.new()
-	hud.add_child(tutorial)
-	tutorial.setup(self)
 	Sfx.play_music("dungeon")
 	hud.flash_message("第 1 层 · 卡美洛地下金库", 2.2)
 

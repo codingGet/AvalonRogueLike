@@ -174,7 +174,7 @@ func _run() -> void:
 	print("UITEST end: %s fails=%s" % ["PASS" if _fails.is_empty() else "FAIL", str(_fails)])
 	Sfx.quit_clean(0 if _fails.is_empty() else 1)
 
-## 存档、画质与首局引导均使用独立文件，最后还原内存与测试文件。
+## 存档与画质均使用独立文件，最后还原内存与测试文件。
 func _test_portability(game: Node) -> void:
 	var original_path: String = Progress.path
 	var isolated := "user://progress_ui_portability_test.cfg"
@@ -184,7 +184,6 @@ func _test_portability(game: Node) -> void:
 	var settings_code := Settings.export_code()
 	Progress.path = isolated
 	Progress.shards = 137
-	Progress.tutorial_done = false
 	Progress.talents = {"body": 2}
 	Progress.archive = {"enemies": {"grunt": 12}, "blessings": {"fire": true}, "wins": {"arthur": 2}, "achievements": {"kill": true}, "daily": {"20261208": {"floor": 2, "kills": 12, "time": 37.5}}}
 	Settings.set_quality(1)
@@ -216,54 +215,13 @@ func _test_portability(game: Node) -> void:
 	Settings.set_quality(0)
 	Settings.load_settings()
 	_check(Settings.quality == 0 and Settings.particle_ratio() == 1.0, "高画质持久化并恢复全部粒子")
-	var guide := TutorialGuide.new()
-	game.hud.add_child(guide)
-	guide.setup(game, true)
-	_check(guide.visible and guide.step == 0, "首次开局出现移动引导")
-	game.player.position += Vector2(40, 0)
-	guide._process(0.1)
-	_check(guide.step == 1, "实际移动进入攻击引导")
-	game.player._use(game.player.data.primary, true)
-	guide._process(0.1)
-	_check(guide.step == 2, "实际攻击进入冲刺引导")
-	game.player._dash_t = 0.1
-	guide._process(0.1)
-	game.player._dash_t = 0.0
-	_check(Progress.tutorial_done and not guide.visible, "完成键鼠引导")
-	Progress.load_progress()
-	var second := TutorialGuide.new()
-	game.hud.add_child(second)
-	second.setup(game, true)
-	_check(not second.visible, "完成状态存盘后不再出现")
-	Progress.tutorial_done = false
-	GameData.set_touch_mode(true)
-	var touch_guide := TutorialGuide.new()
-	game.hud.add_child(touch_guide)
-	touch_guide.setup(game, true)
-	for i in 3:
-		touch_guide.advance()
-	_check(touch_guide.visible and touch_guide.step == 3, "触屏增加双击冲刺教学")
-	game.hud.touch.double_dashes += 1
-	game.player._dash_t = 0.1
-	touch_guide._process(0.1)
-	game.player._dash_t = 0.0
-	_check(touch_guide.step == 4, "双击冲刺后进入自动攻击教学")
-	Settings.auto_attack = not Settings.auto_attack
-	touch_guide._process(0.1)
-	_check(Progress.tutorial_done and not touch_guide.visible, "切换自动攻击完成触屏教学")
-	GameData.set_touch_mode(false)
-	Progress.tutorial_done = false
-	var skipped := TutorialGuide.new()
-	game.hud.add_child(skipped)
-	skipped.setup(game, true)
-	(skipped.get_child(1) as Button).emit_signal("pressed")
-	Progress.load_progress()
-	var after_skip := TutorialGuide.new()
-	game.hud.add_child(after_skip)
-	after_skip.setup(game, true)
-	_check(not after_skip.visible and Progress.tutorial_done, "点击跳过后持久化且不再出现")
-	for node in [guide, second, touch_guide, skipped, after_skip]:
-		node.queue_free()
+	# 新手引导已移除：开局 HUD 里没有引导节点；旧版存档码里的解锁角色 / 引导字段仍能导入
+	_check(game.hud.find_child("*Tutorial*", true, false) == null, "开局不显示新手引导")
+	var old_style := Progress.snapshot()
+	old_style["unlocked"] = ["arthur", "merlin", "mordred", "morgana"]
+	old_style["tutorial_done"] = true
+	old_style.archive.achievements["unlocked"] = true
+	_check(Progress.valid_snapshot(old_style), "旧版存档码（含已移除字段）仍可导入")
 	Settings.import_code(settings_code)
 	Progress.path = original_path
 	Progress.restore_snapshot(original)

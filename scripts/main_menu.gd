@@ -13,7 +13,6 @@ var _start: Button
 var _settings: Control
 var _hint: Label
 var _balance: Label
-var _unlock: Button
 var _talents: Control
 var _codex: Control
 var _difficulty: Button
@@ -190,10 +189,6 @@ func _build() -> void:
 	_weapons.scroll_active = false
 	_weapons.add_theme_font_size_override("normal_font_size", 16)
 	rv.add_child(_weapons)
-	_unlock = Button.new()
-	_unlock.custom_minimum_size.y = 44
-	_unlock.pressed.connect(func(): Progress.unlock(GameData.selected_id))
-	rv.add_child(_unlock)
 
 	# 局外成长与设置入口；种子输入仍在设置面板内。
 	var set_row := HBoxContainer.new()
@@ -270,13 +265,6 @@ func _make_card(c: Dictionary) -> Button:
 	l.size = Vector2(88, 22)
 	l.add_theme_font_size_override("font_size", 12)
 	b.add_child(l)
-	var lock_label := _label("", 12, Color(1.0, 0.8, 0.4))
-	lock_label.name = "LockPrice"
-	lock_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	lock_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lock_label.position = Vector2(0, 106)
-	lock_label.size = Vector2(88, 20)
-	b.add_child(lock_label)
 	b.pressed.connect(func():
 		Sfx.play("click", 0.0)
 		_select(c.id))
@@ -322,22 +310,9 @@ func _refresh_progress() -> void:
 		_today = info.seed
 		_daily_hint.text = "今日规则：%s\n指定角色：%s · 今日最佳：%s" % [GameData.DAILY_RULES[info.rule], GameData.get_char(info.character).name, Progress.daily_best(info.seed)]
 	_balance.text = "圣杯碎片：%d" % Progress.shards
-	var id := GameData.selected_id
-	var locked := not Progress.is_unlocked(id)
-	_start.disabled = locked and not GameData.debug_character
-	_unlock.visible = locked
-	if locked:
-		var price: int = Progress.PRICES.get(id, 0)
-		_unlock.disabled = Progress.shards < price
-		_unlock.text = "解锁 · %d 碎片%s" % [price, "（还差 %d）" % (price - Progress.shards) if Progress.shards < price else ""]
-	for key in _cards:
-		var label: Label = _cards[key].get_node("LockPrice")
-		label.text = "" if Progress.is_unlocked(key) else "锁 · %d 碎片" % Progress.PRICES.get(key, 0)
 
 func _on_start() -> void:
 	if _modal_open():
-		return
-	if not Progress.is_unlocked(GameData.selected_id) and not GameData.debug_character:
 		return
 	Sfx.play("start", 0.0)
 	GameData.daily_date = 0

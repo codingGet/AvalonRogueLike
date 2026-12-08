@@ -4,11 +4,9 @@ extends Node
 signal changed
 signal achievement_earned(title: String, reward: int)
 
-const DEFAULT_CHARACTERS := ["arthur", "merlin", "mordred", "morgana"]
-const PRICES := {
-	"servant": 60, "minion": 60, "guinevere": 80, "percival": 90,
-	"oberon": 90, "gawain": 100, "lancelot_good": 120, "lancelot_evil": 120, "assassin": 150,
-}
+## 全部角色开局即可选（不再用碎片解锁）；碎片只用于天赋
+const ALL_CHARACTERS := ["arthur", "lancelot_good", "percival", "gawain", "guinevere", "merlin", "servant",
+	"mordred", "morgana", "assassin", "lancelot_evil", "oberon", "minion"]
 const TALENTS := {
 	"body": {"name": "圣杯之躯", "desc": "最大生命 +8% / 级"},
 	"blade": {"name": "王者之刃", "desc": "伤害 +6% / 级"},
@@ -18,8 +16,6 @@ const TALENTS := {
 const TALENT_COSTS := [40, 80, 120]
 var path := "user://progress.cfg"
 var shards := 0
-var tutorial_done := false
-var unlocked: Array = DEFAULT_CHARACTERS.duplicate()
 var talents := {}
 var best_floor := 0
 var victories := 0
@@ -33,7 +29,6 @@ const ACHIEVEMENTS := {
 	"win": ["圣杯归来", "首次通关", 30],
 	"clean": ["毫发无伤", "无伤清空一层", 20],
 	"factions": ["光暗同辉", "两个阵营各通关一次", 40],
-	"unlocked": ["圆桌集结", "解锁全部角色", 50],
 	"daily": ["每日赴约", "完成每日挑战", 25],
 	"nightmare": ["长夜终结", "噩梦通关", 60],
 	"veteran": ["圣杯守望者", "累计通关十次", 50],
@@ -50,9 +45,7 @@ func _ready() -> void:
 		load_progress()
 
 func load_progress() -> void:
-	tutorial_done = false
 	shards = 0
-	unlocked = DEFAULT_CHARACTERS.duplicate()
 	talents = {}
 	best_floor = 0
 	victories = 0
@@ -60,13 +53,9 @@ func load_progress() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(path) != OK:
 		return
-	tutorial_done = bool(cfg.get_value("progress", "tutorial_done", false))
 	for section in archive:
 		archive[section] = cfg.get_value("archive", section, {})
 	shards = maxi(0, int(cfg.get_value("progress", "shards", 0)))
-	for id in PRICES:
-		if cfg.get_value("characters", id, false) == true:
-			unlocked.append(id)
 	for id in TALENTS:
 		talents[id] = clampi(int(cfg.get_value("talents", id, 0)), 0, 3)
 	best_floor = clampi(int(cfg.get_value("progress", "best_floor", 0)), 0, 3)
@@ -75,14 +64,11 @@ func load_progress() -> void:
 
 func save() -> void:
 	var cfg := ConfigFile.new()
-	cfg.set_value("progress", "tutorial_done", tutorial_done)
 	for section in archive:
 		cfg.set_value("archive", section, archive[section])
 	cfg.set_value("progress", "shards", shards)
 	cfg.set_value("progress", "best_floor", best_floor)
 	cfg.set_value("progress", "victories", victories)
-	for id in unlocked:
-		cfg.set_value("characters", id, true)
 	for id in TALENTS:
 		cfg.set_value("talents", id, talent_level(id))
 	if cfg.save(path) != OK:
@@ -90,17 +76,7 @@ func save() -> void:
 	changed.emit()
 
 func is_unlocked(id: String) -> bool:
-	return id in unlocked
-
-func unlock(id: String) -> bool:
-	if is_unlocked(id) or not PRICES.has(id) or shards < int(PRICES[id]):
-		return false
-	shards -= int(PRICES[id])
-	unlocked.append(id)
-	if unlocked.size() == 13:
-		award("unlocked")
-	save()
-	return true
+	return id in ALL_CHARACTERS
 
 func talent_level(id: String) -> int:
 	return int(talents.get(id, 0))
@@ -188,7 +164,7 @@ func daily_best(date: int) -> String:
 
 ## 可迁移的局外进度，不包含正在进行的一局。
 func snapshot() -> Dictionary:
-	return {"shards": shards, "unlocked": unlocked.duplicate(), "talents": talents.duplicate(true), "best_floor": best_floor, "victories": victories, "archive": archive.duplicate(true), "tutorial_done": tutorial_done}
+	return {"shards": shards, "talents": talents.duplicate(true), "best_floor": best_floor, "victories": victories, "archive": archive.duplicate(true)}
 
 func valid_snapshot(value: Dictionary) -> bool:
 	for key in ["shards", "victories", "best_floor"]:
@@ -196,17 +172,10 @@ func valid_snapshot(value: Dictionary) -> bool:
 			return false
 		if not is_finite(float(value[key])) or value[key] < 0 or value[key] > 2147483647 or float(value[key]) != floorf(float(value[key])):
 			return false
-	if value.best_floor > 3 or not value.get("tutorial_done") is bool or not value.get("unlocked") is Array or not value.get("talents") is Dictionary or not value.get("archive") is Dictionary:
+	# 旧版存档码里的 "unlocked" / "tutorial_done" 字段直接忽略（角色解锁和新手引导已移除）
+	if value.best_floor > 3 or not value.get("talents") is Dictionary or not value.get("archive") is Dictionary:
 		return false
-	for id in DEFAULT_CHARACTERS:
-		if id not in value.unlocked:
-			return false
-	for id in value.unlocked:
-		if id not in DEFAULT_CHARACTERS and not PRICES.has(id):
-			return false
-	if value.unlocked.size() != value.unlocked.reduce(func(seen: Dictionary, id):
-		seen[id] = true
-		return seen, {}).size() or value.archive.size() != 5:
+	if value.archive.size() != 5:
 		return false
 	for id in value.talents:
 		if not TALENTS.has(id) or not (value.talents[id] is float or value.talents[id] is int):
@@ -222,10 +191,10 @@ func valid_snapshot(value: Dictionary) -> bool:
 				"enemies", "wins":
 					if not (item is float or item is int) or not is_finite(float(item)) or item < 0 or item > 2147483647 or float(item) != floorf(float(item)):
 						return false
-					if section == "wins" and id not in DEFAULT_CHARACTERS and not PRICES.has(id):
+					if section == "wins" and id not in ALL_CHARACTERS:
 						return false
 				"achievements":
-					if not ACHIEVEMENTS.has(id) or not item is bool:
+					if not item is bool:
 						return false
 				"blessings":
 					if not item is bool:
@@ -241,7 +210,6 @@ func valid_snapshot(value: Dictionary) -> bool:
 func restore_snapshot(value: Dictionary) -> void:
 	for key in ["shards", "best_floor", "victories"]:
 		set(key, int(value[key]))
-	unlocked = value.unlocked.duplicate()
 	talents = value.talents.duplicate(true)
 	for id in talents:
 		talents[id] = int(talents[id])
@@ -252,5 +220,4 @@ func restore_snapshot(value: Dictionary) -> void:
 	for date in archive.daily:
 		for field in ["floor", "kills"]:
 			archive.daily[date][field] = int(archive.daily[date][field])
-	tutorial_done = value.tutorial_done
 	changed.emit()

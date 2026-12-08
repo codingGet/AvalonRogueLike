@@ -286,7 +286,8 @@ func start_daily(date: String = "") -> void:
 func achievement_rewards() -> int:
 	var total := 0
 	for id in Progress.archive.achievements:
-		total += Progress.ACHIEVEMENTS[id][2]
+		if Progress.ACHIEVEMENTS.has(id):   # 旧存档里已移除的成就（圆桌集结）跳过
+			total += Progress.ACHIEVEMENTS[id][2]
 	return total
 
 func new_run() -> void:
